@@ -775,7 +775,8 @@ show_custom_menu() {
     
     local _cat_input
     read -r -p "Enter category numbers (space-separated) or option: " _cat_input
-    local selections=($_cat_input)
+    local selections=()
+    IFS=' ' read -r -a selections <<< "$_cat_input"
     
     for sel in "${selections[@]}"; do
         if [ "$sel" -eq $((${#categories[@]}+1)) ]; then
@@ -841,7 +842,8 @@ show_component_selection() {
     echo "Enter component numbers (space-separated), 'all' for all, or 'done' to continue:"
     local _comp_input
     read -r _comp_input
-    local selections=($_comp_input)
+    local selections=()
+    IFS=' ' read -r -a selections <<< "$_comp_input"
     
     for sel in "${selections[@]}"; do
         if [ "$sel" = "all" ]; then
@@ -1421,6 +1423,8 @@ main() {
                 echo "                            (default: .opencode)"
                 echo "  list, --list              List all available components"
                 echo "  help, --help, -h          Show this help message"
+                echo "  @selector                 Ignored; accepted for piped installs"
+                echo "                            (e.g. curl ... | bash -s -- @explore)"
                 echo ""
                 echo -e "${BOLD}Environment Variables:${NC}"
                 echo "  OPENCODE_INSTALL_DIR      Installation directory"
