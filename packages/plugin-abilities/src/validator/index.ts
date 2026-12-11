@@ -40,7 +40,7 @@ const ScriptStepSchema = BaseStepSchema.extend({
   type: z.literal('script'),
   run: z.string().min(1, 'Script command is required'),
   cwd: z.string().optional(),
-  env: z.record(z.string()).optional(),
+  env: z.record(z.string(), z.string()).optional(),
   validation: ValidationConfigSchema.optional(),
 })
 
@@ -55,7 +55,7 @@ const AgentStepSchema = BaseStepSchema.extend({
 const SkillStepSchema = BaseStepSchema.extend({
   type: z.literal('skill'),
   skill: z.string().min(1, 'Skill name is required'),
-  inputs: z.record(z.unknown()).optional(),
+  inputs: z.record(z.string(), z.unknown()).optional(),
 })
 
 const ApprovalOptionSchema = z.object({
@@ -72,7 +72,7 @@ const ApprovalStepSchema = BaseStepSchema.extend({
 const WorkflowStepSchema = BaseStepSchema.extend({
   type: z.literal('workflow'),
   workflow: z.string().min(1, 'Workflow name is required'),
-  inputs: z.record(z.unknown()).optional(),
+  inputs: z.record(z.string(), z.unknown()).optional(),
 })
 
 const StepSchema = z.discriminatedUnion('type', [
@@ -109,7 +109,7 @@ const AbilitySchema = z.object({
   description: z.string().min(1, 'Description is required'),
   version: z.string().optional(),
   triggers: TriggersSchema.optional(),
-  inputs: z.record(InputDefinitionSchema).optional(),
+  inputs: z.record(z.string(), InputDefinitionSchema).optional(),
   steps: z.array(StepSchema).min(1, 'At least one step is required'),
   settings: SettingsSchema.optional(),
   hooks: HooksSchema.optional(),
@@ -212,7 +212,7 @@ export function validateAbility(data: unknown): ValidationResult {
   if (!schemaResult.success) {
     return {
       valid: false,
-      errors: schemaResult.error.errors.map((e) => ({
+      errors: schemaResult.error.issues.map((e) => ({
         path: e.path.join('.'),
         message: e.message,
         code: 'SCHEMA_ERROR',
