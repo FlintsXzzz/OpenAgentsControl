@@ -50,15 +50,15 @@ const TestSuiteSchema = z.object({
   ),
   totalTests: z.number().int().positive(),
   estimatedRuntime: z.string().regex(/^\d+-\d+ (minutes|seconds|hours)$/),
-  coverage: z.record(z.boolean()).optional(),
+  coverage: z.record(z.string(), z.boolean()).optional(),
   tests: z.array(TestDefinitionSchema).min(1),
   rationale: z.object({
     why7Tests: z.string().optional(),
-    coverageBreakdown: z.record(z.string()).optional(),
+    coverageBreakdown: z.record(z.string(), z.string()).optional(),
     useCases: z.array(z.string()).optional()
   }).optional(),
-  usage: z.record(z.any()).optional(),
-  comparison: z.record(z.any()).optional()
+  usage: z.record(z.string(), z.any()).optional(),
+  comparison: z.record(z.string(), z.any()).optional()
 });
 
 /**
@@ -139,7 +139,7 @@ export class SuiteValidator {
       result.valid = false;
       
       // Convert Zod errors to ValidationErrors
-      parseResult.error.errors.forEach(err => {
+      parseResult.error.issues.forEach(err => {
         result.errors.push({
           field: err.path.join('.'),
           message: err.message,
@@ -311,7 +311,7 @@ export class SuiteValidator {
     if (!parseResult.success) {
       result.valid = false;
       
-      parseResult.error.errors.forEach(err => {
+      parseResult.error.issues.forEach(err => {
         result.errors.push({
           field: err.path.join('.'),
           message: err.message

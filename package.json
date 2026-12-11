@@ -114,5 +114,22 @@
   "homepage": "https://github.com/darrenhinde/OpenAgentsControl#readme",
   "devDependencies": {
     "glob": "^13.0.0"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.1",
+    "tinypool": "2.1.2",
+    "vitest": "3.2.6",
+    "vite": "6.4.4",
+    "zod": "4.6.6",
+    "postcss": "8.5.18",
+    "flatted": "3.4.2",
+    "rollup": "4.59.0",
+    "source-map-js": "1.2.2",
+    "js-yaml@4": "4.3.2",
+    "js-yaml@3": "3.15.2",
+    "minimatch@3": "3.1.3",
+    "minimatch@9": "9.0.7",
+    "minimatch@10": "10.2.3",
+    "brace-expansion@1": "1.1.16"
   }
 }
