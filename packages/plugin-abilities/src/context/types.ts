@@ -8,7 +8,7 @@ export const ContextDefinitionSchema = z.object({
   path: z.string(),
   description: z.string().optional(),
   priority: z.number().optional(),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 export type ContextDefinition = z.infer<typeof ContextDefinitionSchema>;
