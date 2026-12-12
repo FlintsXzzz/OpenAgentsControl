@@ -3,6 +3,11 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+## [0.7.2] - 2026-12-12
+
+### Changes
+- Merge pull request #20 from FlintsXzzz/fix/trim-executor-context
+
 ## [0.7.1] - 2026-01-30
 
 ### Changes
