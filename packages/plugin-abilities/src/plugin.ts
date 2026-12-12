@@ -226,59 +226,17 @@ class AbilitiesPlugin {
 
   private createExecutorContext(): ExecutorContext {
     const ctx = this.ctx
-    const self = this
 
+    // The minimal executor runs script steps only and reads just
+    // cwd/env from the context. It previously also received
+    // agents/skills/approval/abilities/callbacks fields here, but
+    // nothing ever consumed them (agent/skill/approval steps fail
+    // as unsupported in the executor; plugin-level agent invocation
+    // instructions are generated separately in getStepInstructions).
+    // Trimmed rather than declaring dead fields in ExecutorContext.
     return {
       cwd: ctx?.directory || process.cwd(),
       env: {},
-
-      agents: ctx?.client ? {
-        async call(options: { agent: string; prompt: string }): Promise<string> {
-          console.log(`[abilities] Agent step: ${options.agent}`)
-          console.log(`[abilities] Prompt: ${options.prompt.slice(0, 200)}...`)
-
-          return `[Agent "${options.agent}" invocation pending - use Task tool with subagent_type="${options.agent}" and the provided prompt]`
-        },
-        async background(options: { agent: string; prompt: string }): Promise<string> {
-          return this.call(options)
-        }
-      } : undefined,
-
-      skills: ctx?.client ? {
-        async load(name: string): Promise<string> {
-          console.log(`[abilities] Skill step: ${name}`)
-          return `[Skill "${name}" loaded - follow skill instructions]`
-        }
-      } : undefined,
-
-      approval: ctx?.client ? {
-        async request(options: { prompt: string; options?: string[] }): Promise<boolean> {
-          console.log(`[abilities] Approval required: ${options.prompt}`)
-          await self.showToast('Approval Required', options.prompt, 'info')
-          return true
-        }
-      } : undefined,
-
-      abilities: {
-        get: (name: string) => {
-          const loaded = self.abilities.get(name)
-          return loaded?.ability
-        },
-        execute: async (ability, inputs) => {
-          console.log(`[abilities] Nested workflow: ${ability.name}`)
-          return executeAbility(ability, inputs, self.createExecutorContext())
-        }
-      },
-
-      onStepStart: (step) => {
-        console.log(`[abilities] Step started: ${step.id} (${step.type})`)
-      },
-      onStepComplete: (step, result) => {
-        console.log(`[abilities] Step completed: ${step.id} - ${result.status}`)
-      },
-      onStepFail: (step, error) => {
-        console.log(`[abilities] Step failed: ${step.id} - ${error.message}`)
-      }
     }
   }
 
