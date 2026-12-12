@@ -32,6 +32,8 @@ export interface ScriptStep {
   description?: string
   run: string
   needs?: string[]
+  cwd?: string
+  env?: Record<string, string>
   validation?: {
     exit_code?: number
   }
@@ -43,14 +45,21 @@ export type Step = ScriptStep
 // ABILITY DEFINITION
 // ─────────────────────────────────────────────────────────────
 
+export interface AbilityTriggers {
+  keywords?: string[]
+  patterns?: string[]
+}
+
 export interface Ability {
   name: string
   description: string
+  triggers?: AbilityTriggers
   inputs?: Record<string, InputDefinition>
   steps: Step[]
   _meta?: {
     filePath: string
     directory: string
+    loadedAt?: number
   }
 }
 
@@ -105,6 +114,7 @@ export interface ValidationResult {
 
 export interface LoaderOptions {
   projectDir?: string
+  globalDir?: string
   includeGlobal?: boolean
 }
 
