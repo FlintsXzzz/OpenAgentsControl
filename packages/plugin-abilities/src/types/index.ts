@@ -2,7 +2,8 @@
  * Abilities System - Minimal Type Definitions
  * 
  * Stripped down to essentials for testing core concept:
- * - Script steps only
+ * - Full step union mirroring the validator schema (the minimal
+ *   executor currently runs script steps only)
  * - Single execution tracking
  * - No session management
  */
@@ -11,35 +12,84 @@
 // INPUT TYPES
 // ─────────────────────────────────────────────────────────────
 
-export type InputType = 'string' | 'number' | 'boolean'
+export type InputType = 'string' | 'number' | 'boolean' | 'array' | 'object'
 
 export interface InputDefinition {
   type: InputType
   required?: boolean
   default?: unknown
   description?: string
+  pattern?: string
+  enum?: string[]
+  minLength?: number
+  maxLength?: number
+  min?: number
+  max?: number
 }
 
 export type InputValues = Record<string, unknown>
 
 // ─────────────────────────────────────────────────────────────
-// STEP TYPES (Script only for minimal version)
+// STEP TYPES (mirrors the validator StepSchema discriminated union)
 // ─────────────────────────────────────────────────────────────
 
-export interface ScriptStep {
-  id: string
-  type: 'script'
-  description?: string
-  run: string
-  needs?: string[]
-  cwd?: string
-  env?: Record<string, string>
-  validation?: {
-    exit_code?: number
-  }
+export interface StepValidation {
+  exit_code?: number
+  stdout_contains?: string
+  stderr_contains?: string
+  file_exists?: string
 }
 
-export type Step = ScriptStep
+export interface BaseStep {
+  id: string
+  description?: string
+  needs?: string[]
+  when?: string
+  timeout?: string
+  on_failure?: 'stop' | 'continue' | 'retry' | 'ask'
+  max_retries?: number
+}
+
+export interface ScriptStep extends BaseStep {
+  type: 'script'
+  run: string
+  cwd?: string
+  env?: Record<string, string>
+  validation?: StepValidation
+}
+
+export interface AgentStep extends BaseStep {
+  type: 'agent'
+  agent: string
+  prompt: string
+  context?: string[]
+  summarize?: boolean | string
+}
+
+export interface SkillStep extends BaseStep {
+  type: 'skill'
+  skill: string
+  inputs?: Record<string, unknown>
+}
+
+export interface ApprovalOption {
+  label: string
+  value: string
+}
+
+export interface ApprovalStep extends BaseStep {
+  type: 'approval'
+  prompt: string
+  options?: ApprovalOption[]
+}
+
+export interface WorkflowStep extends BaseStep {
+  type: 'workflow'
+  workflow: string
+  inputs?: Record<string, unknown>
+}
+
+export type Step = ScriptStep | AgentStep | SkillStep | ApprovalStep | WorkflowStep
 
 // ─────────────────────────────────────────────────────────────
 // ABILITY DEFINITION
@@ -50,12 +100,34 @@ export interface AbilityTriggers {
   patterns?: string[]
 }
 
+export type AbilityEnforcement = 'strict' | 'normal' | 'loose'
+export type AbilityOnFailure = 'stop' | 'continue' | 'retry' | 'ask'
+export type AbilityApprovalMode = 'plan' | 'checkpoint' | 'none'
+
+export interface AbilitySettings {
+  timeout?: string
+  parallel?: boolean
+  enforcement?: AbilityEnforcement
+  approval?: AbilityApprovalMode
+  on_failure?: AbilityOnFailure
+}
+
+export interface AbilityHooks {
+  before?: string[]
+  after?: string[]
+}
+
 export interface Ability {
   name: string
   description: string
+  version?: string
   triggers?: AbilityTriggers
   inputs?: Record<string, InputDefinition>
   steps: Step[]
+  settings?: AbilitySettings
+  hooks?: AbilityHooks
+  compatible_agents?: string[]
+  exclusive_agent?: string
   _meta?: {
     filePath: string
     directory: string
@@ -67,7 +139,7 @@ export interface Ability {
 // EXECUTION TYPES
 // ─────────────────────────────────────────────────────────────
 
-export type ExecutionStatus = 'running' | 'completed' | 'failed'
+export type ExecutionStatus = 'running' | 'completed' | 'failed' | 'cancelled'
 export type StepStatus = 'completed' | 'failed' | 'skipped'
 
 export interface StepResult {
@@ -101,11 +173,13 @@ export interface AbilityExecution {
 export interface ValidationError {
   path: string
   message: string
+  code?: string
 }
 
 export interface ValidationResult {
   valid: boolean
   errors: ValidationError[]
+  ability?: Ability
 }
 
 // ─────────────────────────────────────────────────────────────
