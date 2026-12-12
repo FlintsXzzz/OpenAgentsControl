@@ -134,10 +134,16 @@ function buildExecutionOrder(steps: Step[]): Step[] {
   return result
 }
 
+export interface ExecuteAbilityHooks {
+  /** Called synchronously with the live execution object before step 1 runs. */
+  onExecutionCreated?: (execution: AbilityExecution) => void
+}
+
 export async function executeAbility(
   ability: Ability,
   inputs: InputValues,
-  ctx: ExecutorContext
+  ctx: ExecutorContext,
+  hooks?: ExecuteAbilityHooks
 ): Promise<AbilityExecution> {
   // Validate inputs
   const inputErrors = validateInputs(ability, inputs)
@@ -182,15 +188,37 @@ export async function executeAbility(
     startedAt: Date.now(),
   }
 
+  hooks?.onExecutionCreated?.(execution)
+
   // Execute steps sequentially
   for (let i = 0; i < orderedSteps.length; i++) {
+    // Cancellation is cooperative between steps: a manager may set
+    // status='cancelled' on the live execution object while a step runs.
+    if (execution.status === 'cancelled') {
+      execution.currentStep = null
+      execution.completedAt ??= Date.now()
+      return execution
+    }
+
     const step = orderedSteps[i]
     execution.currentStep = step
     execution.currentStepIndex = i
 
     console.log(`[abilities] Step ${i + 1}/${orderedSteps.length}: ${step.id}`)
 
-    const result = await executeScriptStep(step as ScriptStep, execution, ctx)
+    let result: StepResult
+    if (step.type !== 'script') {
+      result = {
+        stepId: step.id,
+        status: 'failed',
+        error: `Unsupported step type '${step.type}' in minimal executor`,
+        startedAt: Date.now(),
+        completedAt: Date.now(),
+        duration: 0,
+      }
+    } else {
+      result = await executeScriptStep(step, execution, ctx)
+    }
     execution.completedSteps.push(result)
     execution.pendingSteps = execution.pendingSteps.filter((s) => s.id !== step.id)
 
@@ -200,6 +228,12 @@ export async function executeAbility(
       execution.completedAt = Date.now()
       return execution
     }
+  }
+
+  if (execution.status === 'cancelled') {
+    execution.currentStep = null
+    execution.completedAt ??= Date.now()
+    return execution
   }
 
   execution.status = 'completed'
