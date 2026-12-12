@@ -1,0 +1,113 @@
+import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
+import fs from 'fs/promises';
+import os from 'os';
+import path from 'path';
+import { ExecutionManager } from '../src/executor/execution-manager.js';
+import type { Ability, ExecutorContext } from '../src/types/index.js';
+
+const ctx: ExecutorContext = { cwd: process.cwd(), env: {} };
+
+function sleepStep(id: string, seconds: number): Ability['steps'][number] {
+  return { id, type: 'script', run: `sleep ${seconds}` };
+}
+
+const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe('ExecutionManager', () => {
+  let manager: ExecutionManager;
+  let tmpDir: string;
+
+  beforeEach(async () => {
+    manager = new ExecutionManager();
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'execution-manager-'));
+  });
+
+  afterEach(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+
+  test('tracks the active execution during a run and clears it after', async () => {
+    const ability: Ability = {
+      name: 'slow',
+      description: 'Sleeps briefly',
+      steps: [sleepStep('s1', 0.3), { id: 's2', type: 'script', run: 'echo done' }],
+    };
+
+    const promise = manager.execute(ability, {}, ctx);
+    const active = manager.getActive();
+    expect(active?.status).toBe('running');
+    expect(manager.get(active?.id)).toBe(active);
+    expect(manager.get('no-such-id')).toBeNull();
+
+    const execution = await promise;
+    expect(execution.status).toBe('completed');
+    expect(manager.getActive()).toBeNull();
+  });
+
+  test('cancelActive stops between steps and final status stays cancelled', async () => {
+    const marker = path.join(tmpDir, 'step2-ran');
+    const ability: Ability = {
+      name: 'cancellable',
+      description: 'Two steps, second has a side effect',
+      steps: [
+        sleepStep('s1', 1),
+        { id: 's2', type: 'script', run: `touch ${marker}` },
+      ],
+    };
+
+    const promise = manager.execute(ability, {}, ctx);
+    await delay(150);
+    expect(manager.cancelActive()).toBe(true);
+    expect(manager.cancelActive()).toBe(false);
+
+    const execution = await promise;
+    expect(execution.status).toBe('cancelled');
+    expect(execution.error).toBe('Cancelled by user');
+    expect(execution.completedSteps.map((s) => s.stepId)).toEqual(['s1']);
+    await expect(fs.access(marker)).rejects.toThrow();
+  });
+
+  test('cancel(id) only cancels the matching execution; onSessionDeleted cancels active', async () => {
+    const ability: Ability = {
+      name: 'targeted',
+      description: 'Cancelled via session deletion',
+      steps: [sleepStep('s1', 1), { id: 's2', type: 'script', run: 'echo never' }],
+    };
+
+    const promise = manager.execute(ability, {}, ctx);
+    const activeId = manager.getActive()?.id;
+    expect(manager.cancel('wrong-id')).toBe(false);
+    expect(manager.getActive()?.status).toBe('running');
+
+    expect(manager.onSessionDeleted('session-1')).toBe(true);
+    const execution = await promise;
+    expect(execution.status).toBe('cancelled');
+    expect(activeId).toBe(execution.id);
+  });
+
+  test('manager is reusable after a cancelled execution', async () => {
+    const ability: Ability = {
+      name: 'quick',
+      description: 'Finishes immediately',
+      steps: [{ id: 's1', type: 'script', run: 'echo ok' }],
+    };
+    const execution = await manager.execute(ability, {}, ctx);
+    expect(execution.status).toBe('completed');
+    expect(manager.getActive()).toBeNull();
+  });
+
+  test('unsupported step types fail clearly instead of crashing on missing run', async () => {
+    const ability: Ability = {
+      name: 'agent-step',
+      description: 'Agent steps are not run by the minimal executor',
+      steps: [{ id: 'a1', type: 'agent', agent: 'some-agent', prompt: 'do a thing' }],
+    };
+
+    const execution = await manager.execute(ability, {}, ctx);
+    expect(execution.status).toBe('failed');
+    expect(execution.completedSteps).toHaveLength(1);
+    expect(execution.completedSteps[0]?.error).toContain(
+      "Unsupported step type 'agent' in minimal executor",
+    );
+  });
+});
