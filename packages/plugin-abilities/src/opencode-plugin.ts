@@ -3,7 +3,7 @@ import { tool } from '@opencode-ai/plugin'
 import type { Ability, LoadedAbility, ExecutorContext } from './types/index.js'
 import { loadAbilities } from './loader/index.js'
 import { validateAbility, validateInputs } from './validator/index.js'
-import { formatExecutionResult } from './executor/index.js'
+import { executeAbility, formatExecutionResult } from './executor/index.js'
 import { ExecutionManager } from './executor/execution-manager.js'
 
 /**
@@ -49,6 +49,15 @@ export const AbilitiesPlugin: Plugin = async (ctx) => {
     return {
       cwd: ctx.directory,
       env: {},
+      // Workflow steps resolve/execute sibling abilities loaded above.
+      // agents/skills/approval stay undefined (this entrypoint's flow
+      // is tool-blocking instructions, not executor-internal calls).
+      abilities: {
+        get: (name: string) => abilities.get(name)?.ability,
+        execute: async (ability, inputs) => {
+          return executeAbility(ability, inputs, createExecutorContext())
+        },
+      },
     }
   }
 
