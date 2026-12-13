@@ -202,9 +202,31 @@ export interface LoadedAbility {
 // EXECUTOR TYPES
 // ─────────────────────────────────────────────────────────────
 
+export interface AgentExecutor {
+  call(options: { agent: string; prompt: string }): Promise<string>
+  background(options: { agent: string; prompt: string }): Promise<string>
+}
+
+export interface SkillExecutor {
+  load(name: string): Promise<string>
+}
+
+export interface ApprovalExecutor {
+  request(options: { prompt: string; options?: string[] }): Promise<boolean>
+}
+
+export interface AbilityRegistry {
+  get(name: string): Ability | undefined
+  execute(ability: Ability, inputs: InputValues): Promise<AbilityExecution>
+}
+
 export interface ExecutorContext {
   cwd: string
   env: Record<string, string>
+  agents?: AgentExecutor
+  skills?: SkillExecutor
+  approval?: ApprovalExecutor
+  abilities?: AbilityRegistry
   onStepStart?: (step: Step) => void
   onStepComplete?: (step: Step, result: StepResult) => void
   onStepFail?: (step: Step, result: StepResult) => void
