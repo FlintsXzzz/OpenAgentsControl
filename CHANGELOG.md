@@ -3,6 +3,11 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+## [0.8.0] - 2026-12-13
+
+### Changes
+- Merge pull request #23 from FlintsXzzz/feat/sdk-forward-executor-context
+
 ## [0.7.1] - 2026-01-30
 
 ### Changes
