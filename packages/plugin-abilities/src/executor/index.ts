@@ -17,19 +17,95 @@ import { validateInputs } from '../validator/index.js'
  * - Execute shell commands sequentially
  * - Track step results
  * - Validate exit codes
- * 
- * NO: agent steps, skill steps, approval, workflows, context passing
+ * - Honor when conditions, on_failure, step callbacks, and
+ *   {{steps.<id>.output}} interpolation in script commands
+ *
+ * NO: agent steps, skill steps, approval, workflows (fail as unsupported)
  */
 
 function generateExecutionId(): string {
   return `exec_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
 }
 
-function interpolateVariables(text: string, inputs: InputValues): string {
-  return text.replace(/\{\{inputs\.(\w+)\}\}/g, (match, name) => {
+function interpolateVariables(
+  text: string,
+  inputs: InputValues,
+  execution?: AbilityExecution
+): string {
+  const withInputs = text.replace(/\{\{inputs\.(\w+)\}\}/g, (match, name) => {
     const value = inputs[name]
     return value !== undefined ? String(value) : match
   })
+  if (!execution) return withInputs
+  return withInputs.replace(
+    /\{\{steps\.([A-Za-z0-9_-]+)\.output\}\}/g,
+    (match, stepId) => {
+      const prior = execution.completedSteps.find((s) => s.stepId === stepId)
+      return prior?.output !== undefined ? prior.output.replace(/\s+$/, '') : match
+    }
+  )
+}
+
+/**
+ * Evaluate a step `when` condition against resolved inputs.
+ * Supports `inputs.<name>` (truthiness) and
+ * `inputs.<name> <op> <literal>` with ==, !=, >, <, >=, <= and
+ * string/number/boolean literals. Unsupported forms evaluate to
+ * false (step skipped) with a warning, matching the safe default
+ * of not running a step whose gate cannot be understood.
+ */
+function evaluateWhen(when: string, inputs: InputValues): boolean {
+  const expr = when.trim()
+  const bare = expr.match(/^inputs\.([A-Za-z0-9_]+)$/)
+  if (bare) return Boolean(inputs[bare[1]])
+
+  const cmp = expr.match(/^inputs\.([A-Za-z0-9_]+)\s*(==|!=|>=|<=|>|<)\s*(.+)$/)
+  if (!cmp) {
+    console.warn(`[abilities] Unsupported when condition '${when}', treating as false`)
+    return false
+  }
+  const [, name, op, rawLiteral] = cmp
+  const literalRaw = rawLiteral.trim()
+  const quoted = literalRaw.match(/^"(.*)"$/) ?? literalRaw.match(/^'(.*)'$/)
+  let literal: string | number | boolean
+  if (quoted) {
+    literal = quoted[1]
+  } else if (literalRaw === 'true' || literalRaw === 'false') {
+    literal = literalRaw === 'true'
+  } else if (!Number.isNaN(Number(literalRaw))) {
+    literal = Number(literalRaw)
+  } else {
+    literal = literalRaw
+  }
+
+  const value = inputs[name]
+  const bothNumeric =
+    (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '' && !Number.isNaN(Number(value)))) &&
+    typeof literal === 'number'
+  if (bothNumeric) {
+    const left = Number(value)
+    const right = literal as number
+    switch (op) {
+      case '==': return left === right
+      case '!=': return left !== right
+      case '>': return left > right
+      case '<': return left < right
+      case '>=': return left >= right
+      case '<=': return left <= right
+      default: return false
+    }
+  }
+  const left = String(value ?? '')
+  const right = String(literal)
+  switch (op) {
+    case '==': return left === right
+    case '!=': return left !== right
+    case '>': return left > right
+    case '<': return left < right
+    case '>=': return left >= right
+    case '<=': return left <= right
+    default: return false
+  }
 }
 
 async function runScript(
@@ -70,7 +146,7 @@ async function executeScriptStep(
 ): Promise<StepResult> {
   const startedAt = Date.now()
 
-  const command = interpolateVariables(step.run, execution.inputs)
+  const command = interpolateVariables(step.run, execution.inputs, execution)
 
   console.log(`[abilities] Executing: ${command}`)
 
@@ -204,7 +280,21 @@ export async function executeAbility(
     execution.currentStep = step
     execution.currentStepIndex = i
 
+    if (step.when && !evaluateWhen(step.when, resolvedInputs)) {
+      const skippedAt = Date.now()
+      execution.completedSteps.push({
+        stepId: step.id,
+        status: 'skipped',
+        startedAt: skippedAt,
+        completedAt: skippedAt,
+        duration: 0,
+      })
+      execution.pendingSteps = execution.pendingSteps.filter((s) => s.id !== step.id)
+      continue
+    }
+
     console.log(`[abilities] Step ${i + 1}/${orderedSteps.length}: ${step.id}`)
+    ctx.onStepStart?.(step)
 
     let result: StepResult
     if (step.type !== 'script') {
@@ -223,11 +313,16 @@ export async function executeAbility(
     execution.pendingSteps = execution.pendingSteps.filter((s) => s.id !== step.id)
 
     if (result.status === 'failed') {
+      ctx.onStepFail?.(step, result)
+      if (step.on_failure === 'continue') {
+        continue
+      }
       execution.status = 'failed'
       execution.error = result.error
       execution.completedAt = Date.now()
       return execution
     }
+    ctx.onStepComplete?.(step, result)
   }
 
   if (execution.status === 'cancelled') {
