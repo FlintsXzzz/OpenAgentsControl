@@ -1,5 +1,9 @@
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
 import { AbilitiesPlugin } from '../src/plugin.js'
+import { executeAbility } from '../src/executor/index.js'
 
 describe('Agent Attachment', () => {
   let plugin: AbilitiesPlugin
@@ -268,5 +272,49 @@ describe('Enforcement Hooks', () => {
 
       expect(result).not.toContain('[STRICT MODE]')
     })
+  })
+})
+
+describe('Executor context wiring', () => {
+  test('supplies abilities registry and callbacks; workflow step executes sibling ability', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'abilities-plugin-ctx-'))
+    const plugin = new AbilitiesPlugin()
+    try {
+      const abilitiesDir = path.join(dir, '.opencode', 'abilities')
+      fs.mkdirSync(abilitiesDir, { recursive: true })
+      fs.writeFileSync(
+        path.join(abilitiesDir, 'child.yaml'),
+        'name: child\ndescription: Child ability\nsteps:\n  - id: child-step\n    type: script\n    run: echo "child done"\n'
+      )
+      fs.writeFileSync(
+        path.join(abilitiesDir, 'parent.yaml'),
+        'name: parent\ndescription: Parent ability\nsteps:\n  - id: call-child\n    type: workflow\n    workflow: child\n'
+      )
+
+      await plugin.initialize(
+        { directory: dir, worktree: dir, client: null as any, $: null as any },
+        { abilities: { directories: [abilitiesDir], enabled: true } } as any
+      )
+
+      const ctx = (plugin as any).createExecutorContext()
+      expect(ctx.abilities.get('child')?.name).toBe('child')
+      expect(ctx.abilities.get('missing')).toBeUndefined()
+      expect(typeof ctx.onStepStart).toBe('function')
+      expect(typeof ctx.onStepComplete).toBe('function')
+      expect(typeof ctx.onStepFail).toBe('function')
+      // Deliberately not wired: plugin agent flow is tool-blocking
+      // instructions, not executor-internal calls.
+      expect(ctx.agents).toBeUndefined()
+      expect(ctx.skills).toBeUndefined()
+      expect(ctx.approval).toBeUndefined()
+
+      const parent = ctx.abilities.get('parent')
+      const execution = await executeAbility(parent, {}, ctx)
+      expect(execution.status).toBe('completed')
+      expect(execution.completedSteps[0]?.output).toContain('completed successfully')
+    } finally {
+      plugin.cleanup()
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

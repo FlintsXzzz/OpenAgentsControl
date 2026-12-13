@@ -226,17 +226,35 @@ class AbilitiesPlugin {
 
   private createExecutorContext(): ExecutorContext {
     const ctx = this.ctx
+    const self = this
 
-    // The minimal executor runs script steps only and reads just
-    // cwd/env from the context. It previously also received
-    // agents/skills/approval/abilities/callbacks fields here, but
-    // nothing ever consumed them (agent/skill/approval steps fail
-    // as unsupported in the executor; plugin-level agent invocation
-    // instructions are generated separately in getStepInstructions).
-    // Trimmed rather than declaring dead fields in ExecutorContext.
+    // Wire what the executor actually consumes:
+    // - abilities registry, so workflow steps resolve and execute
+    //   sibling abilities loaded by this plugin;
+    // - step callbacks for lifecycle logging.
+    // agents/skills/approval are deliberately NOT wired: the
+    // plugin's agent flow is the tool-blocking instruction path
+    // (getStepInstructions), and executor-internal calls with
+    // placeholder stubs would fake-complete those steps. Leaving
+    // them undefined makes such steps fail clearly instead.
     return {
       cwd: ctx?.directory || process.cwd(),
       env: {},
+      abilities: {
+        get: (name: string) => self.abilities.get(name)?.ability,
+        execute: async (ability, inputs) => {
+          return executeAbility(ability, inputs, self.createExecutorContext())
+        },
+      },
+      onStepStart: (step) => {
+        console.log(`[abilities] Step started: ${step.id} (${step.type})`)
+      },
+      onStepComplete: (step, result) => {
+        console.log(`[abilities] Step completed: ${step.id} - ${result.status}`)
+      },
+      onStepFail: (step, result) => {
+        console.log(`[abilities] Step failed: ${step.id} - ${result.error ?? result.status}`)
+      },
     }
   }
 
