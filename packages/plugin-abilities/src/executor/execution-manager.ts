@@ -9,8 +9,11 @@ import { executeAbility } from './index.js'
  * 
  * This is the bare minimum to test the core concept.
  */
+const MAX_EXECUTION_HISTORY = 50
+
 export class ExecutionManager {
   private activeExecution: AbilityExecution | null = null
+  private history = new Map<string, AbilityExecution>()
 
   async execute(
     ability: Ability,
@@ -39,6 +42,13 @@ export class ExecutionManager {
       this.activeExecution = null
     }
 
+    this.history.set(execution.id, execution)
+    while (this.history.size > MAX_EXECUTION_HISTORY) {
+      const oldest = this.history.keys().next().value
+      if (oldest === undefined) break
+      this.history.delete(oldest)
+    }
+
     return execution
   }
 
@@ -46,11 +56,22 @@ export class ExecutionManager {
     return this.activeExecution
   }
 
-  /** Single-flight manager: returns the active execution if it matches `id`. */
+  /**
+   * Single-flight manager: with no id, returns the active execution;
+   * with an id, returns the active one if it matches, otherwise the
+   * retained completed execution with that id (history capped at 50).
+   */
   get(executionId?: string): AbilityExecution | null {
-    if (!this.activeExecution) return null
-    if (executionId !== undefined && this.activeExecution.id !== executionId) return null
-    return this.activeExecution
+    if (this.activeExecution && (executionId === undefined || this.activeExecution.id === executionId)) {
+      return this.activeExecution
+    }
+    if (executionId === undefined) return null
+    return this.history.get(executionId) ?? null
+  }
+
+  /** Completed executions retained in history, oldest first. */
+  list(): AbilityExecution[] {
+    return [...this.history.values()]
   }
 
   cancelActive(): boolean {
@@ -84,5 +105,6 @@ export class ExecutionManager {
 
   cleanup(): void {
     this.activeExecution = null
+    this.history.clear()
   }
 }

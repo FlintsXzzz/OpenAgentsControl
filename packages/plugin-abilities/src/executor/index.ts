@@ -3,6 +3,10 @@ import type {
   Ability,
   Step,
   ScriptStep,
+  AgentStep,
+  SkillStep,
+  ApprovalStep,
+  WorkflowStep,
   AbilityExecution,
   StepResult,
   ExecutorContext,
@@ -19,8 +23,8 @@ import { validateInputs } from '../validator/index.js'
  * - Validate exit codes
  * - Honor when conditions, on_failure, step callbacks, and
  *   {{steps.<id>.output}} interpolation in script commands
- *
- * NO: agent steps, skill steps, approval, workflows (fail as unsupported)
+ * - Delegate agent/skill/approval/workflow steps to optional
+ *   ExecutorContext registries when provided (fail clearly when absent)
  */
 
 function generateExecutionId(): string {
@@ -186,6 +190,147 @@ async function executeScriptStep(
   }
 }
 
+const CONTEXT_OUTPUT_LIMIT = 4000
+
+function buildContextBlock(step: Step, execution: AbilityExecution): string {
+  const wanted = step.needs?.length ? new Set(step.needs) : null
+  const entries: string[] = []
+
+  for (const result of execution.completedSteps) {
+    if (wanted && !wanted.has(result.stepId)) continue
+    const output = result.output ?? ''
+    if (!output) continue
+
+    const source = execution.ability.steps.find((s) => s.id === result.stepId)
+    if (source?.type === 'agent' && source.summarize) {
+      const lines = output.split('\n')
+      if (lines.length > 10) {
+        const shown = lines.slice(0, 3).join('\n')
+        entries.push(
+          `- ${result.stepId}:\nOutput Summary:\n${shown}\n... (${lines.length - 3} lines omitted)`
+        )
+        continue
+      }
+    }
+
+    const clipped =
+      output.length > CONTEXT_OUTPUT_LIMIT
+        ? `${output.slice(0, CONTEXT_OUTPUT_LIMIT)}\n[... truncated ...]`
+        : output
+    entries.push(`- ${result.stepId}:\n${clipped}`)
+  }
+
+  if (!entries.length) return ''
+  return `Context from prior steps:\n${entries.join('\n')}`
+}
+
+function makeResult(
+  stepId: string,
+  startedAt: number,
+  status: StepResult['status'],
+  output?: string,
+  error?: string
+): StepResult {
+  return { stepId, status, output, error, startedAt, completedAt: Date.now(), duration: Date.now() - startedAt }
+}
+
+async function executeAgentStep(
+  step: AgentStep,
+  execution: AbilityExecution,
+  ctx: ExecutorContext
+): Promise<StepResult> {
+  const startedAt = Date.now()
+  if (!ctx.agents) {
+    return makeResult(step.id, startedAt, 'failed', undefined, 'Agent execution not available')
+  }
+  const interpolated = interpolateVariables(step.prompt, execution.inputs, execution)
+  const contextBlock = buildContextBlock(step, execution)
+  const prompt = contextBlock ? `${contextBlock}\n\n${interpolated}` : interpolated
+  try {
+    const output = await ctx.agents.call({ agent: step.agent, prompt })
+    return makeResult(step.id, startedAt, 'completed', output)
+  } catch (err) {
+    return makeResult(step.id, startedAt, 'failed', undefined, err instanceof Error ? err.message : String(err))
+  }
+}
+
+async function executeSkillStep(
+  step: SkillStep,
+  execution: AbilityExecution,
+  ctx: ExecutorContext
+): Promise<StepResult> {
+  const startedAt = Date.now()
+  if (!ctx.skills) {
+    return makeResult(step.id, startedAt, 'failed', undefined, 'Skill execution not available')
+  }
+  try {
+    const output = await ctx.skills.load(step.skill)
+    return makeResult(step.id, startedAt, 'completed', output)
+  } catch (err) {
+    return makeResult(step.id, startedAt, 'failed', undefined, err instanceof Error ? err.message : String(err))
+  }
+}
+
+async function executeApprovalStep(
+  step: ApprovalStep,
+  execution: AbilityExecution,
+  ctx: ExecutorContext
+): Promise<StepResult> {
+  const startedAt = Date.now()
+  if (!ctx.approval) {
+    return makeResult(step.id, startedAt, 'failed', undefined, 'Approval not available')
+  }
+  try {
+    const prompt = interpolateVariables(step.prompt, execution.inputs, execution)
+    const approved = await ctx.approval.request({
+      prompt,
+      options: step.options?.map((option) => option.value),
+    })
+    return approved
+      ? makeResult(step.id, startedAt, 'completed', 'Approved')
+      : makeResult(step.id, startedAt, 'failed', 'Rejected', 'Approval rejected')
+  } catch (err) {
+    return makeResult(step.id, startedAt, 'failed', undefined, err instanceof Error ? err.message : String(err))
+  }
+}
+
+async function executeWorkflowStep(
+  step: WorkflowStep,
+  execution: AbilityExecution,
+  ctx: ExecutorContext
+): Promise<StepResult> {
+  const startedAt = Date.now()
+  if (!ctx.abilities) {
+    return makeResult(step.id, startedAt, 'failed', undefined, 'Workflow execution not available')
+  }
+  const child = ctx.abilities.get(step.workflow)
+  if (!child) {
+    return makeResult(step.id, startedAt, 'failed', undefined, `Ability '${step.workflow}' not found`)
+  }
+
+  const resolvedInputs: InputValues = {}
+  for (const [key, value] of Object.entries(step.inputs ?? {})) {
+    resolvedInputs[key] =
+      typeof value === 'string' ? interpolateVariables(value, execution.inputs, execution) : value
+  }
+
+  try {
+    const nested = await ctx.abilities.execute(child, resolvedInputs)
+    if (nested.status === 'completed') {
+      return makeResult(step.id, startedAt, 'completed', `Workflow '${step.workflow}' completed successfully`)
+    }
+    return makeResult(
+      step.id,
+      startedAt,
+      'failed',
+      undefined,
+      `Workflow '${step.workflow}' failed: ${nested.error ?? nested.status}`
+    )
+  } catch (err) {
+    return makeResult(step.id, startedAt, 'failed', undefined, err instanceof Error ? err.message : String(err))
+  }
+}
+
 function buildExecutionOrder(steps: Step[]): Step[] {
   const result: Step[] = []
   const completed = new Set<string>()
@@ -297,17 +442,31 @@ export async function executeAbility(
     ctx.onStepStart?.(step)
 
     let result: StepResult
-    if (step.type !== 'script') {
-      result = {
-        stepId: step.id,
-        status: 'failed',
-        error: `Unsupported step type '${step.type}' in minimal executor`,
-        startedAt: Date.now(),
-        completedAt: Date.now(),
-        duration: 0,
-      }
-    } else {
-      result = await executeScriptStep(step, execution, ctx)
+    switch (step.type) {
+      case 'script':
+        result = await executeScriptStep(step, execution, ctx)
+        break
+      case 'agent':
+        result = await executeAgentStep(step, execution, ctx)
+        break
+      case 'skill':
+        result = await executeSkillStep(step, execution, ctx)
+        break
+      case 'approval':
+        result = await executeApprovalStep(step, execution, ctx)
+        break
+      case 'workflow':
+        result = await executeWorkflowStep(step, execution, ctx)
+        break
+      default:
+        result = {
+          stepId: (step as unknown as { id: string }).id,
+          status: 'failed',
+          error: `Unsupported step type '${(step as unknown as { type: string }).type}' in minimal executor`,
+          startedAt: Date.now(),
+          completedAt: Date.now(),
+          duration: 0,
+        }
     }
     execution.completedSteps.push(result)
     execution.pendingSteps = execution.pendingSteps.filter((s) => s.id !== step.id)

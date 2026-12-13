@@ -96,18 +96,20 @@ describe('ExecutionManager', () => {
     expect(manager.getActive()).toBeNull();
   });
 
-  test('unsupported step types fail clearly instead of crashing on missing run', async () => {
+  test('unknown step types fail clearly instead of crashing on missing run', async () => {
     const ability: Ability = {
-      name: 'agent-step',
-      description: 'Agent steps are not run by the minimal executor',
-      steps: [{ id: 'a1', type: 'agent', agent: 'some-agent', prompt: 'do a thing' }],
+      name: 'bogus-step',
+      description: 'Unknown step types are rejected by the dispatch switch',
+      steps: [
+        { id: 'x1', type: 'bogus', run: 'echo hi' } as unknown as Ability['steps'][number],
+      ],
     };
 
     const execution = await manager.execute(ability, {}, ctx);
     expect(execution.status).toBe('failed');
     expect(execution.completedSteps).toHaveLength(1);
     expect(execution.completedSteps[0]?.error).toContain(
-      "Unsupported step type 'agent' in minimal executor",
+      "Unsupported step type 'bogus' in minimal executor",
     );
   });
 });
