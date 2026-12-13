@@ -109,6 +109,40 @@ steps:
 
     expect(cancelled).toBe(false)
   })
+
+  test('should forward agents and step callbacks from execute context', async () => {
+    fs.writeFileSync(
+      path.join(tempDir, 'agent-ability.yaml'),
+      `
+name: agent-sdk
+description: Agent step ability
+steps:
+  - id: review
+    type: agent
+    agent: reviewer
+    prompt: Review this
+`
+    )
+
+    const startedSteps: string[] = []
+    const result = await sdk.execute('agent-sdk', {}, {
+      agents: {
+        async call(options) {
+          return `Reviewed by ${options.agent}`
+        },
+        async background(options) {
+          return this.call(options)
+        },
+      },
+      onStepStart: (step) => {
+        startedSteps.push(step.id)
+      },
+    })
+
+    expect(result.status).toBe('completed')
+    expect(result.steps[0]?.output).toContain('Reviewed by reviewer')
+    expect(startedSteps).toEqual(['review'])
+  })
 })
 
 describe('createAbilitiesSDK', () => {

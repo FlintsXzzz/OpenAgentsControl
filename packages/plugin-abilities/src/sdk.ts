@@ -130,13 +130,26 @@ export class AbilitiesSDK {
       }
     }
 
-    // The minimal executor consumes only cwd/env (see plugin.ts
-    // createExecutorContext); forwarding agents/skills/approval/
-    // abilities/callbacks here had no effect, so they are not
-    // forwarded (or declared on ExecutorContext) anymore.
+    // Forward caller-provided step registries and callbacks: the
+    // executor now actually consumes them (agent/skill/approval/
+    // workflow steps and onStep* hooks). They stay optional — script
+    // abilities need none of them.
+    const self = this
     const executorContext: ExecutorContext = {
       cwd: context?.cwd || process.cwd(),
       env: context?.env || {},
+      agents: context?.agents,
+      skills: context?.skills,
+      approval: context?.approval,
+      abilities: {
+        get: (n: string) => self.abilities.get(n)?.ability,
+        execute: async (a: Ability, i: InputValues) => {
+          return executeAbility(a, i, executorContext)
+        },
+      },
+      onStepStart: context?.onStepStart,
+      onStepComplete: context?.onStepComplete,
+      onStepFail: context?.onStepFail,
     }
 
     try {
