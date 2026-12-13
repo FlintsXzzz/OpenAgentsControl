@@ -205,4 +205,7 @@ export interface LoadedAbility {
 export interface ExecutorContext {
   cwd: string
   env: Record<string, string>
+  onStepStart?: (step: Step) => void
+  onStepComplete?: (step: Step, result: StepResult) => void
+  onStepFail?: (step: Step, result: StepResult) => void
 }
