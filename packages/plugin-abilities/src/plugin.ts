@@ -154,10 +154,26 @@ class AbilitiesPlugin {
     lines.push(ability.description)
     lines.push('')
 
-    if (Object.keys(inputs).length > 0) {
+    // Declared inputs are shown with their metadata (including the
+    // author-facing description); provided values are appended when set.
+    const declaredInputs = ability.inputs ?? {}
+    const inputKeys = [...new Set([...Object.keys(declaredInputs), ...Object.keys(inputs)])]
+    if (inputKeys.length > 0) {
       lines.push('### Inputs')
-      for (const [key, value] of Object.entries(inputs)) {
-        lines.push(`- ${key}: ${JSON.stringify(value)}`)
+      for (const key of inputKeys) {
+        const definition = declaredInputs[key]
+        const details: string[] = []
+        if (definition) {
+          details.push(definition.type)
+          if (definition.required) details.push('required')
+          if (definition.default !== undefined) {
+            details.push(`default: ${JSON.stringify(definition.default)}`)
+          }
+        }
+        const suffix = details.length > 0 ? ` (${details.join(', ')})` : ''
+        const value = inputs[key] !== undefined ? ` = ${JSON.stringify(inputs[key])}` : ''
+        const description = definition?.description ? ` - ${definition.description}` : ''
+        lines.push(`- ${key}${suffix}${value}${description}`)
       }
       lines.push('')
     }
@@ -267,6 +283,15 @@ class AbilitiesPlugin {
     }
   }
 
+  /**
+   * Enforcement resolution: the ability's own setting wins, then plugin
+   * config, then the strict default. Mirrors how step-level settings
+   * override ability-level ones in the executor.
+   */
+  private getEnforcement(ability?: Ability): 'strict' | 'normal' | 'loose' {
+    return ability?.settings?.enforcement ?? this.config.abilities?.enforcement ?? 'strict'
+  }
+
   async handleSessionIdle(): Promise<SessionIdleOutput> {
     const execution = this.executionManager.getActive()
     
@@ -275,7 +300,7 @@ class AbilitiesPlugin {
     }
 
     const currentStep = execution.currentStep
-    const enforcement = this.config.abilities?.enforcement || 'strict'
+    const enforcement = this.getEnforcement(execution.ability)
 
     const lines: string[] = [
       `## Ability In Progress: ${execution.ability.name}`,
@@ -359,7 +384,7 @@ class AbilitiesPlugin {
       lines.push(this.getStepInstructions(currentStep))
     }
 
-    const enforcement = this.config.abilities?.enforcement || 'strict'
+    const enforcement = this.getEnforcement(execution.ability)
     if (enforcement === 'strict') {
       lines.push('')
       lines.push('**[STRICT MODE]** You MUST complete this step before proceeding. Other tools are blocked.')
@@ -403,7 +428,7 @@ class AbilitiesPlugin {
     const currentStep = execution.currentStep
     if (!currentStep) return
 
-    const enforcement = this.config.abilities?.enforcement || 'strict'
+    const enforcement = this.getEnforcement(execution.ability)
     if (enforcement === 'loose') return
 
     const tool = input.tool

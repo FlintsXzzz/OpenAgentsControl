@@ -471,4 +471,18 @@ describe('formatExecutionResult', () => {
     expect(formatted).toContain('✅ Complete')
     expect(formatted).toContain('✅ step1')
   })
+
+  it('should include the ability version when set', async () => {
+    const ability: Ability = {
+      name: 'versioned',
+      description: 'Versioned',
+      version: '1.2.3',
+      steps: [{ id: 'step1', type: 'script', run: 'echo hello' }],
+    }
+
+    const execution = await executeAbility(ability, {}, createMockContext())
+    const formatted = formatExecutionResult(execution)
+
+    expect(formatted).toContain('Version: 1.2.3')
+  })
 })

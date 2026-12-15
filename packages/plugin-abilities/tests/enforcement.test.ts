@@ -275,6 +275,96 @@ describe('Enforcement Hooks', () => {
   })
 })
 
+describe('ability-level enforcement', () => {
+  let plugin: AbilitiesPlugin
+  const ctx = { directory: '.', worktree: '.', client: null as any, $: null as any }
+
+  const setActiveExecution = (ability: any) => {
+    ;(plugin as any).executionManager.activeExecution = {
+      id: 'exec_test',
+      ability,
+      inputs: {},
+      status: 'running',
+      currentStep: { id: 's', type: 'script', run: 'echo hi' },
+      currentStepIndex: 0,
+      completedSteps: [],
+      pendingSteps: [],
+      startedAt: Date.now(),
+    }
+  }
+
+  beforeEach(() => {
+    plugin = new AbilitiesPlugin()
+  })
+
+  afterEach(() => {
+    plugin.cleanup()
+  })
+
+  test('ability strict setting overrides loose plugin config', async () => {
+    await plugin.initialize(ctx, { abilities: { enforcement: 'loose' } })
+    setActiveExecution({
+      name: 'strict-ability',
+      description: 'Strict',
+      settings: { enforcement: 'strict' },
+      steps: [],
+    })
+
+    await expect(
+      plugin.handleToolExecuteBefore({ tool: 'bash' }, { args: {} })
+    ).rejects.toThrow(/blocked/)
+  })
+
+  test('ability loose setting overrides strict plugin config', async () => {
+    await plugin.initialize(ctx, { abilities: { enforcement: 'strict' } })
+    setActiveExecution({
+      name: 'loose-ability',
+      description: 'Loose',
+      settings: { enforcement: 'loose' },
+      steps: [],
+    })
+
+    await expect(
+      plugin.handleToolExecuteBefore({ tool: 'bash' }, { args: {} })
+    ).resolves.toBeUndefined()
+  })
+})
+
+describe('formatPlan', () => {
+  test('shows declared input metadata and descriptions', async () => {
+    const plugin = new AbilitiesPlugin()
+    try {
+      await plugin.initialize(
+        { directory: '.', worktree: '.', client: null as any, $: null as any },
+        {}
+      )
+
+      const formatPlan = (plugin as any).formatPlan.bind(plugin)
+      const plan = formatPlan(
+        {
+          name: 'plan',
+          description: 'Plan test',
+          inputs: {
+            env: {
+              type: 'string',
+              required: true,
+              default: 'staging',
+              description: 'Target environment',
+            },
+          },
+          steps: [{ id: 's', type: 'script', run: 'echo' }],
+        },
+        {}
+      )
+
+      expect(plan).toContain('env (string, required, default: "staging")')
+      expect(plan).toContain('Target environment')
+    } finally {
+      plugin.cleanup()
+    }
+  })
+})
+
 describe('Executor context wiring', () => {
   test('supplies abilities registry and callbacks; workflow step executes sibling ability', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'abilities-plugin-ctx-'))

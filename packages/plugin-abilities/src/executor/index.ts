@@ -139,7 +139,11 @@ function evaluateWhen(when: string, inputs: InputValues): boolean {
   if (bare) return Boolean(inputs[bare[1]])
 
   const cmp = expr.match(/^inputs\.([A-Za-z0-9_]+)\s*(==|!=|>=|<=|>|<)\s*(.+)$/)
-  if (!cmp) {
+  // A literal that itself starts with an operator character means the
+  // expression was mis-parsed (e.g. `inputs.x === "y"` matching `==` then
+  // `= "y"`). Treat it as unsupported instead of silently comparing
+  // against a bogus string.
+  if (!cmp || /^[=!<>]/.test(cmp[3].trim())) {
     console.warn(`[abilities] Unsupported when condition '${when}', treating as false`)
     return false
   }
@@ -692,6 +696,9 @@ export function formatExecutionResult(execution: AbilityExecution): string {
   const lines: string[] = []
 
   lines.push(`Ability: ${execution.ability.name}`)
+  if (execution.ability.version) {
+    lines.push(`Version: ${execution.ability.version}`)
+  }
   lines.push(`Status: ${execution.status === 'completed' ? '✅ Complete' : '❌ Failed'}`)
 
   if (execution.error) {

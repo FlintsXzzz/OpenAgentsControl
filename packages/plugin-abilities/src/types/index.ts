@@ -15,7 +15,6 @@ import type {
   ApprovalOptionSchema,
   ApprovalStepSchema,
   BaseStepSchema,
-  HooksSchema,
   InputDefinitionSchema,
   ScriptStepSchema,
   SettingsSchema,
@@ -58,9 +57,6 @@ export type AbilityTriggers = z.infer<typeof TriggersSchema>
 export type AbilitySettings = z.infer<typeof SettingsSchema>
 export type AbilityEnforcement = NonNullable<AbilitySettings['enforcement']>
 export type AbilityOnFailure = NonNullable<AbilitySettings['on_failure']>
-export type AbilityApprovalMode = NonNullable<AbilitySettings['approval']>
-
-export type AbilityHooks = z.infer<typeof HooksSchema>
 
 // The schema describes the on-disk YAML; `_meta` is attached at load time.
 export type Ability = z.infer<typeof AbilitySchema> & {
