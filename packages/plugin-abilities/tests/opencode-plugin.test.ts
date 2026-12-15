@@ -44,6 +44,36 @@ describe('opencode-plugin entrypoint', () => {
     expect(result.result).toContain('call-child')
   })
 
+  test('fails closed for a project script ability without trust at the adapter entrypoint', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'opencode-plugin-test-'))
+    const abilitiesDir = path.join(dir, '.opencode', 'abilities')
+    fs.mkdirSync(abilitiesDir, { recursive: true })
+    fs.writeFileSync(
+      path.join(abilitiesDir, 'scripted.yaml'),
+      'name: scripted\ndescription: Script ability\nsteps:\n  - id: run-it\n    type: script\n    run: echo should-not-run\n'
+    )
+
+    const previous = process.env.OPENCODE_ABILITIES_TRUST_PROJECT
+    delete process.env.OPENCODE_ABILITIES_TRUST_PROJECT
+    try {
+      const hooks: any = await AbilitiesPlugin({
+        directory: dir,
+        worktree: dir,
+        client: null,
+        $: null,
+      } as any)
+
+      const raw = await hooks.tool['ability.run'].execute({ name: 'scripted', inputs: {} }, {})
+      const result = JSON.parse(raw)
+
+      expect(result.status).toBe('failed')
+      expect(result.result).toContain('project ability not trusted')
+    } finally {
+      if (previous === undefined) delete process.env.OPENCODE_ABILITIES_TRUST_PROJECT
+      else process.env.OPENCODE_ABILITIES_TRUST_PROJECT = previous
+    }
+  })
+
   test('ability.run returns a structured error for unknown abilities', async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'opencode-plugin-test-'))
     const hooks: any = await AbilitiesPlugin({
