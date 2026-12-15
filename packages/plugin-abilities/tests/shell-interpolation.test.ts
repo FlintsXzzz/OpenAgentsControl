@@ -105,6 +105,75 @@ describe('shell interpolation via environment', () => {
     expect(result.completedSteps[0].output).toBe(payload)
   })
 
+  it('pins the documented single-quote behavior: the placeholder stays literal', async () => {
+    // README documents that single quotes suppress the expansion: the author
+    // sees the literal `"$AB_INPUT_X"` text, not the value. Pin it so a future
+    // change to this behavior is a deliberate decision, not an accident.
+    const ability: Ability = {
+      name: 'single-quoted-placeholder',
+      description: 'Single quotes suppress interpolation',
+      inputs: { x: { type: 'string', required: true } },
+      steps: [{ id: 'echo', type: 'script', run: "echo '{{inputs.x}}'" }],
+    }
+
+    const result = await executeAbility(ability, { x: 'hello' }, ctx())
+
+    expect(result.status).toBe('completed')
+    expect(result.completedSteps[0].output?.trim()).toBe('"$AB_INPUT_X"')
+  })
+
+  it('does not expand backslashes, `$VAR` or backticks inside a value', async () => {
+    const payload = 'path\\to\\file $HOME `not-executed`'
+    const ability: Ability = {
+      name: 'literal-metachars',
+      description: 'Shell metacharacters stay literal',
+      inputs: { payload: { type: 'string', required: true } },
+      steps: [{ id: 'echo', type: 'script', run: 'printf %s {{inputs.payload}}' }],
+    }
+
+    const result = await executeAbility(ability, { payload }, ctx())
+
+    expect(result.status).toBe('completed')
+    expect(result.completedSteps[0].output).toBe(payload)
+  })
+
+  it('serializes object and array inputs as JSON', async () => {
+    const obj = { a: 1, b: 'two' }
+    const arr = [1, 'two', false]
+    const ability: Ability = {
+      name: 'structured-inputs',
+      description: 'Object and array inputs',
+      inputs: {
+        obj: { type: 'object', required: true },
+        arr: { type: 'array', required: true },
+      },
+      steps: [{ id: 'echo', type: 'script', run: "printf '%s|%s' {{inputs.obj}} {{inputs.arr}}" }],
+    }
+
+    const result = await executeAbility(ability, { obj, arr }, ctx())
+
+    expect(result.status).toBe('completed')
+    expect(result.completedSteps[0].output).toBe(
+      `${JSON.stringify(obj)}|${JSON.stringify(arr)}`
+    )
+  })
+
+  it('passes step output containing quotes and newlines through env intact', async () => {
+    const ability: Ability = {
+      name: 'step-output-odd',
+      description: 'Prior step output with quotes and newlines',
+      steps: [
+        { id: 'first', type: 'script', run: `printf "it's a \\"quoted\\" line\\nsecond line"` },
+        { id: 'second', type: 'script', run: 'printf %s {{steps.first.output}}', needs: ['first'] },
+      ],
+    }
+
+    const result = await executeAbility(ability, {}, ctx())
+
+    expect(result.status).toBe('completed')
+    expect(result.completedSteps[1].output).toBe('it\'s a "quoted" line\nsecond line')
+  })
+
   it('disambiguates env names when sanitized input names collide', async () => {
     const ability: Ability = {
       name: 'collision',

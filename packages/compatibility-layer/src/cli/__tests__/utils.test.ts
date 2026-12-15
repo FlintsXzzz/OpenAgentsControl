@@ -34,5 +34,19 @@ describe("safeJoin", () => {
 
   it("refuses a path that sanitizes to nothing", () => {
     expect(() => safeJoin(base, "../..")).toThrow(/Refusing to write outside/);
+    expect(() => safeJoin(base, ".")).toThrow(/Refusing to write outside/);
+    expect(() => safeJoin(base, "///")).toThrow(/Refusing to write outside/);
+  });
+
+  it("turns an absolute path into a relative one under the base", () => {
+    const resolved = safeJoin(base, "/etc/passwd");
+    expect(resolved).toBe(path.join(base, "etc/passwd"));
+    expect(resolved.startsWith(base)).toBe(true);
+  });
+
+  it("treats backslashes as separators and drops traversal", () => {
+    const resolved = safeJoin(base, "..\\..\\evil.md");
+    expect(resolved).toBe(path.join(base, "evil.md"));
+    expect(resolved.startsWith(base)).toBe(true);
   });
 });

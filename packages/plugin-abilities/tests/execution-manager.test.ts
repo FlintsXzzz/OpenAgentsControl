@@ -116,6 +116,39 @@ describe('ExecutionManager', () => {
     expect(elapsed).toBeLessThan(2000);
   });
 
+  test('cancelActive kills the whole process tree, not just the shell', async () => {
+    // The shell has a second command, so `sleep` stays a grandchild of the
+    // detached shell. Killing only the shell would leave the orphan sleep
+    // running and it would touch the marker a second later.
+    const marker = path.join(tmpDir, 'orphan-ran');
+    const ability: Ability = {
+      name: 'tree-kill',
+      description: 'Shell with a grandchild',
+      steps: [{ id: 's1', type: 'script', run: `sleep 1; touch ${marker}` }],
+    };
+
+    const promise = manager.execute(ability, {}, ctx);
+    await delay(200);
+
+    expect(manager.cancelActive()).toBe(true);
+    const execution = await promise;
+    expect(execution.status).toBe('cancelled');
+
+    // Poll until the orphan's deadline has passed; the marker must never
+    // appear. Bounded so a loaded CI machine cannot hang the suite.
+    const deadline = Date.now() + 2500;
+    let exists = false;
+    while (Date.now() < deadline) {
+      exists = await fs
+        .access(marker)
+        .then(() => true)
+        .catch(() => false);
+      if (exists) break;
+      await delay(100);
+    }
+    expect(exists).toBe(false);
+  });
+
   test('a throw before execution creation does not leave the manager stuck', async () => {
     const broken = {
       name: 'broken',
