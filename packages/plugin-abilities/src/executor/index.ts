@@ -439,40 +439,51 @@ export async function executeAbility(
     }
 
     console.log(`[abilities] Step ${i + 1}/${orderedSteps.length}: ${step.id}`)
-    ctx.onStepStart?.(step)
+
+    // on_failure: 'retry' re-executes the step after a failure, up to
+    // max_retries retries (default 1, per the ability step reference), so the
+    // total attempt count is 1 + max_retries.
+    const maxAttempts = step.on_failure === 'retry' ? 1 + (step.max_retries ?? 1) : 1
 
     let result: StepResult
-    switch (step.type) {
-      case 'script':
-        result = await executeScriptStep(step, execution, ctx)
-        break
-      case 'agent':
-        result = await executeAgentStep(step, execution, ctx)
-        break
-      case 'skill':
-        result = await executeSkillStep(step, execution, ctx)
-        break
-      case 'approval':
-        result = await executeApprovalStep(step, execution, ctx)
-        break
-      case 'workflow':
-        result = await executeWorkflowStep(step, execution, ctx)
-        break
-      default:
-        result = {
-          stepId: (step as unknown as { id: string }).id,
-          status: 'failed',
-          error: `Unsupported step type '${(step as unknown as { type: string }).type}' in minimal executor`,
-          startedAt: Date.now(),
-          completedAt: Date.now(),
-          duration: 0,
-        }
+    for (let attempt = 1; ; attempt++) {
+      ctx.onStepStart?.(step)
+
+      switch (step.type) {
+        case 'script':
+          result = await executeScriptStep(step, execution, ctx)
+          break
+        case 'agent':
+          result = await executeAgentStep(step, execution, ctx)
+          break
+        case 'skill':
+          result = await executeSkillStep(step, execution, ctx)
+          break
+        case 'approval':
+          result = await executeApprovalStep(step, execution, ctx)
+          break
+        case 'workflow':
+          result = await executeWorkflowStep(step, execution, ctx)
+          break
+        default:
+          result = {
+            stepId: (step as unknown as { id: string }).id,
+            status: 'failed',
+            error: `Unsupported step type '${(step as unknown as { type: string }).type}' in minimal executor`,
+            startedAt: Date.now(),
+            completedAt: Date.now(),
+            duration: 0,
+          }
+      }
+
+      if (result.status !== 'failed') break
+      ctx.onStepFail?.(step, result)
+      if (step.on_failure !== 'retry' || attempt >= maxAttempts) break
     }
     execution.completedSteps.push(result)
     execution.pendingSteps = execution.pendingSteps.filter((s) => s.id !== step.id)
 
     if (result.status === 'failed') {
-      ctx.onStepFail?.(step, result)
       if (step.on_failure === 'continue') {
         continue
       }
