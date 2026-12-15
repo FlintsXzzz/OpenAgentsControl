@@ -31,6 +31,7 @@ import {
   spinnerWarn,
   printOutput,
   handleError,
+  safeJoin,
   type LoggerConfig,
 } from "../utils.js";
 
@@ -365,11 +366,12 @@ const getOutputPath = (
   const primaryConfig = result.configs[0];
   const outputFileName = primaryConfig?.fileName || `${baseName}.md`;
   
-  // Preserve directory structure
+  // Preserve directory structure, but keep the final path inside outputDir:
+  // adapter fileNames can embed user-controlled names.
   const relativeDir = dirname(relativePath);
-  const targetDir = relativeDir === "." ? outputDir : join(outputDir, relativeDir);
-  
-  return join(targetDir, outputFileName);
+  const target = relativeDir === "." ? outputFileName : join(relativeDir, outputFileName);
+
+  return safeJoin(outputDir, target);
 };
 
 /**
@@ -463,7 +465,7 @@ const migrateFile = async (
       for (let i = 1; i < result.configs.length; i++) {
         const additionalConfig = result.configs[i];
         if (additionalConfig) {
-          const additionalPath = join(dirname(outputPath), additionalConfig.fileName);
+          const additionalPath = safeJoin(dirname(outputPath), additionalConfig.fileName);
           await writeFile(additionalPath, additionalConfig.content, "utf-8");
         }
       }

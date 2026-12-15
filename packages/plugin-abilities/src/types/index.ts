@@ -58,13 +58,17 @@ export type AbilitySettings = z.infer<typeof SettingsSchema>
 export type AbilityEnforcement = NonNullable<AbilitySettings['enforcement']>
 export type AbilityOnFailure = NonNullable<AbilitySettings['on_failure']>
 
-// The schema describes the on-disk YAML; `_meta` is attached at load time.
+// The schema describes the on-disk YAML; `_meta` and `source` are attached
+// by the loader at load time (after validation, so the zod schema's
+// strip-unknown-keys behavior does not remove them).
 export type Ability = z.infer<typeof AbilitySchema> & {
   _meta?: {
     filePath: string
     directory: string
     loadedAt?: number
   }
+  /** Where the ability was loaded from. Project abilities may run shell. */
+  source?: 'project' | 'global'
 }
 
 // ─────────────────────────────────────────────────────────────

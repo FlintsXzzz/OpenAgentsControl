@@ -178,6 +178,24 @@ export abstract class BaseAdapter {
   }
 
   /**
+   * Sanitize a name for use as a single path segment in a generated file
+   * name: keep only the basename and strip separators, traversal dots and
+   * characters that are unsafe in file names.
+   *
+   * @param name - Raw name (may come from user-controlled frontmatter)
+   * @returns A safe file name segment
+   */
+  protected sanitizeFileName(name: string): string {
+    const base = name.split(/[\\/]+/).pop() ?? "";
+    const cleaned = base
+      .replace(/\.\./g, "")
+      .replace(/[^A-Za-z0-9._-]/g, "-")
+      .replace(/^[.-]+/, "");
+
+    return cleaned || "unnamed";
+  }
+
+  /**
    * Generate a standard warning message for unsupported features.
    * 
    * @param feature - Feature name

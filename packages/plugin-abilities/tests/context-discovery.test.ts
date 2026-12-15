@@ -44,6 +44,16 @@ describe('ContextDiscovery.loadContext', () => {
     expect(await discovery.loadContext(definition)).toBeNull();
   });
 
+  test('rejects a relative path that escapes rootDir', async () => {
+    const definition: ContextDefinition = { id: 'f', type: 'file', path: '../../etc/passwd' };
+    expect(await discovery.loadContext(definition)).toBeNull();
+  });
+
+  test('rejects an absolute path even when it exists', async () => {
+    const definition: ContextDefinition = { id: 'f', type: 'file', path: '/etc/passwd' };
+    expect(await discovery.loadContext(definition)).toBeNull();
+  });
+
   test('returns the inline text for a snippet context', async () => {
     const definition: ContextDefinition = { id: 's1', type: 'snippet', path: 'inline text' };
     const loaded = await discovery.loadContext(definition);

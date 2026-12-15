@@ -92,7 +92,7 @@ export class ClaudeAdapter extends BaseAdapter {
       // Generate subagent markdown file
       const agentMd = this.generateClaudeAgentMarkdown(agent, warnings);
       configs.push({
-        fileName: `.claude/agents/${agent.frontmatter.name}.md`,
+        fileName: `.claude/agents/${this.sanitizeFileName(agent.frontmatter.name)}.md`,
         content: agentMd,
         encoding: "utf-8",
       });
@@ -396,12 +396,14 @@ export class ClaudeAdapter extends BaseAdapter {
     contexts: Array<{ path: string; priority?: string; description?: string }>
   ): ToolConfig[] {
     return contexts.map((ctx) => {
-      const skillName = ctx.path
-        .split("/")
-        .pop()
-        ?.replace(/\.md$/, "")
-        .toLowerCase()
-        .replace(/\s+/g, "-") || "context-skill";
+      const skillName = this.sanitizeFileName(
+        ctx.path
+          .split("/")
+          .pop()
+          ?.replace(/\.md$/, "")
+          .toLowerCase()
+          .replace(/\s+/g, "-") || "context-skill"
+      );
 
       const skillContent = `---
 name: ${skillName}

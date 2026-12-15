@@ -44,6 +44,7 @@ describe('loadAbilities', () => {
     const loaded = abilities.get('demo');
     expect(loaded).toBeDefined();
     expect(loaded?.source).toBe('project');
+    expect(loaded?.ability.source).toBe('project');
     expect(loaded?.ability.triggers?.keywords).toEqual(['deploy']);
     expect(loaded?.ability.triggers?.patterns).toEqual(['^ship']);
 
@@ -85,5 +86,76 @@ describe('loadAbilities', () => {
     const abilities = await loadAbilities({ projectDir, globalDir, includeGlobal: false });
     expect(abilities.has('global-demo')).toBe(false);
     expect(abilities.has('demo')).toBe(true);
+  });
+
+  test('warns when a project ability shadows a global one with the same name', async () => {
+    await fs.writeFile(path.join(globalDir, 'demo.yaml'), ABILITY_YAML, 'utf-8');
+
+    const warnings: string[] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => { warnings.push(args.map(String).join(' ')); };
+    let abilities: Awaited<ReturnType<typeof loadAbilities>>;
+    try {
+      abilities = await loadAbilities({ projectDir, globalDir, includeGlobal: true });
+    } finally {
+      console.warn = originalWarn;
+    }
+
+    expect(abilities.get('demo')?.source).toBe('project');
+    expect(warnings.some((w) => w.includes('shadows global ability'))).toBe(true);
+  });
+
+  test('drops invalid and overlong trigger patterns without dropping the ability', async () => {
+    const yaml = `
+name: triggers
+description: Trigger sanitization
+triggers:
+  patterns:
+    - "^ok"
+    - "[invalid("
+    - "${'a'.repeat(600)}"
+steps:
+  - id: hello
+    type: script
+    run: "echo hi"
+`;
+
+    await fs.writeFile(path.join(projectDir, 'triggers.yaml'), yaml, 'utf-8');
+
+    const warnings: string[] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => { warnings.push(args.map(String).join(' ')); };
+    let loaded: Awaited<ReturnType<typeof loadAbility>>;
+    try {
+      loaded = await loadAbility('triggers', { projectDir, includeGlobal: false });
+    } finally {
+      console.warn = originalWarn;
+    }
+
+    expect(loaded).toBeDefined();
+    expect(loaded?.ability.triggers?.patterns).toEqual(['^ok']);
+    expect(warnings.some((w) => w.includes('invalid trigger pattern'))).toBe(true);
+    expect(warnings.some((w) => w.includes('longer than 500'))).toBe(true);
+  });
+
+  test('skips an invalid ability with a warning', async () => {
+    await fs.writeFile(
+      path.join(projectDir, 'broken.yaml'),
+      'name: broken\ndescription: No steps\nsteps: []\n',
+      'utf-8'
+    );
+
+    const warnings: string[] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => { warnings.push(args.map(String).join(' ')); };
+    let abilities: Awaited<ReturnType<typeof loadAbilities>>;
+    try {
+      abilities = await loadAbilities({ projectDir, includeGlobal: false });
+    } finally {
+      console.warn = originalWarn;
+    }
+
+    expect(abilities.has('broken')).toBe(false);
+    expect(warnings.some((w) => w.includes('Skipping invalid ability'))).toBe(true);
   });
 });

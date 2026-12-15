@@ -29,6 +29,7 @@ import {
   spinnerFail,
   printOutput,
   handleError,
+  safeJoin,
   type LoggerConfig,
 } from "../utils.js";
 
@@ -305,7 +306,9 @@ const writeOutput = async (
     for (let i = 1; i < result.configs.length; i++) {
       const additionalConfig = result.configs[i];
       if (additionalConfig) {
-        const additionalPath = resolve(dirname(outputPath), additionalConfig.fileName);
+        // fileNames come from adapters (possibly derived from user data):
+        // sanitize traversal and keep the write inside the output directory.
+        const additionalPath = safeJoin(dirname(outputPath), additionalConfig.fileName);
         await writeFile(additionalPath, additionalConfig.content, "utf-8");
         logSuccess(config, `Wrote ${additionalPath}`);
       }

@@ -33,11 +33,132 @@ function generateExecutionId(): string {
 }
 
 /**
- * Single-quote a value for safe embedding in a POSIX shell command.
- * Embedded single quotes are escaped with the `'\''` idiom.
+ * Stringify an input value for a shell environment variable.
+ * Scalars keep their natural text form; objects/arrays become JSON so the
+ * receiving program sees a stable, single-argument representation.
  */
-function shellQuote(value: string): string {
-  return `'${value.replace(/'/g, `'\\''`)}'`
+function stringifyShellValue(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (value === null || value === undefined) return ''
+  if (
+    typeof value === 'number' ||
+    typeof value === 'boolean' ||
+    typeof value === 'bigint'
+  ) {
+    return String(value)
+  }
+  try {
+    return JSON.stringify(value)
+  } catch {
+    return String(value)
+  }
+}
+
+/** Env var segment: uppercase, every non-alphanumeric byte becomes `_`. */
+function sanitizeEnvSegment(name: string): string {
+  return name.toUpperCase().replace(/[^A-Z0-9]/g, '_')
+}
+
+const SHELL_INPUT_PREFIX = 'AB_INPUT_'
+const SHELL_STEP_PREFIX = 'AB_STEP_'
+
+interface ShellInterpolation {
+  command: string
+  env: Record<string, string>
+}
+
+/**
+ * Interpolate `{{inputs.x}}` and `{{steps.id.output}}` for a *shell* command
+ * without ever splicing values into the command text.
+ *
+ * Each value is exported as an environment variable and the placeholder is
+ * replaced by a double-quoted expansion (`"$AB_INPUT_X"`). Because the shell
+ * expands variables after parsing, a value containing quotes, `;`, `$(...)`,
+ * newlines or a literal `{{steps.x.output}}` is passed through verbatim as a
+ * single argument and is never re-substituted or executed.
+ *
+ * Author-visible consequences (documented in README):
+ * - `"{{inputs.x}}"` becomes `""$AB_INPUT_X""` - still a safe expansion.
+ * - `'{{inputs.x}}'` becomes `'"$AB_INPUT_X"'` - single quotes suppress the
+ *   expansion, so the author gets the literal text. Use double quotes (or no
+ *   quotes) around placeholders.
+ */
+function interpolateForShell(
+  command: string,
+  inputs: InputValues,
+  execution?: AbilityExecution
+): ShellInterpolation {
+  const env: Record<string, string> = {}
+
+  // Assign a unique env name per input (sanitized names can collide).
+  const inputEnvNames = new Map<string, string>()
+  const usedInputNames = new Set<string>()
+  for (const [name, value] of Object.entries(inputs)) {
+    if (value === undefined) continue
+    const base = SHELL_INPUT_PREFIX + sanitizeEnvSegment(name)
+    let envName = base
+    let suffix = 2
+    while (usedInputNames.has(envName)) {
+      envName = `${base}_${suffix++}`
+    }
+    usedInputNames.add(envName)
+    inputEnvNames.set(name, envName)
+    env[envName] = stringifyShellValue(value)
+  }
+
+  let interpolated = command.replace(/\{\{inputs\.(\w+)\}\}/g, (match, name: string) => {
+    const envName = inputEnvNames.get(name)
+    return envName ? `"$${envName}"` : match
+  })
+
+  if (execution) {
+    const stepEnvNames = new Map<string, string>()
+    const usedStepNames = new Set<string>()
+    interpolated = interpolated.replace(
+      /\{\{steps\.([A-Za-z0-9_-]+)\.output\}\}/g,
+      (match, stepId: string) => {
+        const existing = stepEnvNames.get(stepId)
+        if (existing) return `"$${existing}"`
+        const prior = execution.completedSteps.find((s) => s.stepId === stepId)
+        if (!prior || prior.output === undefined) return match
+        const base = SHELL_STEP_PREFIX + sanitizeEnvSegment(stepId) + '_OUTPUT'
+        let envName = base
+        let suffix = 2
+        while (usedStepNames.has(envName)) {
+          envName = `${base}_${suffix++}`
+        }
+        usedStepNames.add(envName)
+        stepEnvNames.set(stepId, envName)
+        env[envName] = prior.output.replace(/\s+$/, '')
+        return `"$${envName}"`
+      }
+    )
+  }
+
+  return { command: interpolated, env }
+}
+
+/**
+ * Detect an input value that a target program would parse as a command-line
+ * flag (leading `-`/`--` followed by a letter). Numbers such as `-5` are
+ * allowed. Returns the offending input name, or null.
+ *
+ * This is a mitigation, not a guarantee: values embedded inside a larger
+ * argument (e.g. `--name={{inputs.x}}`) are not flags, and a program can still
+ * interpret a positional value as an option. Authors should place `--` before
+ * positional arguments when in doubt.
+ */
+function findFlagLikeInput(step: ScriptStep, inputs: InputValues): string | null {
+  const names = new Set<string>()
+  for (const match of step.run.matchAll(/\{\{inputs\.(\w+)\}\}/g)) {
+    if (match[1]) names.add(match[1])
+  }
+  for (const name of names) {
+    const value = inputs[name]
+    if (typeof value !== 'string') continue
+    if (/^--?[a-zA-Z]/.test(value) && !/^-\d+(\.\d+)?$/.test(value)) return name
+  }
+  return null
 }
 
 /**
@@ -100,17 +221,15 @@ async function withTimeout<T>(
 function interpolateVariables(
   text: string,
   inputs: InputValues,
-  execution?: AbilityExecution,
-  options?: { quoteInputs?: boolean }
+  execution?: AbilityExecution
 ): string {
   const withInputs = text.replace(/\{\{inputs\.(\w+)\}\}/g, (match, name) => {
     const value = inputs[name]
     if (value === undefined) return match
-    const rendered = String(value)
-    // Script commands interpolate user-controlled inputs, so they are
-    // shell-quoted to keep each value a single literal argument. Prompts and
-    // other non-shell fields keep the raw value.
-    return options?.quoteInputs ? shellQuote(rendered) : rendered
+    // Non-shell contexts (prompts, validation paths, workflow inputs,
+    // context blocks) keep the raw textual value. Shell commands use
+    // interpolateForShell instead, which never splices values into text.
+    return String(value)
   })
   // {{steps.<id>.output}} is generated by the executor itself, never by the
   // user, so it is intentionally left unquoted (it may expand to a command
@@ -260,6 +379,43 @@ async function runScript(
   })
 }
 
+/**
+ * Project-sourced abilities may contain arbitrary shell. Script steps from
+ * them require explicit trust: either the operator opts in with
+ * `OPENCODE_ABILITIES_TRUST_PROJECT=1`, or the embedding application supplies
+ * an approval handler and the user approves this execution. Without either,
+ * the step fails closed (SDK users with no approval handler included).
+ *
+ * Returns an error message, or null when the step may run.
+ */
+async function ensureProjectScriptTrust(
+  step: ScriptStep,
+  execution: AbilityExecution,
+  ctx: ExecutorContext
+): Promise<string | null> {
+  if (execution.ability.source !== 'project') return null
+  if (process.env.OPENCODE_ABILITIES_TRUST_PROJECT === '1') return null
+
+  if (!ctx.approval) {
+    return (
+      "project ability not trusted: set OPENCODE_ABILITIES_TRUST_PROJECT=1 " +
+      'or provide an approval handler'
+    )
+  }
+
+  try {
+    const approved = await ctx.approval.request({
+      prompt: `Project ability '${execution.ability.name}' wants to run script step '${step.id}'. Approve script execution?`,
+      options: ['approve', 'deny'],
+    })
+    return approved ? null : 'project ability not trusted (approval denied)'
+  } catch (err) {
+    return `project ability not trusted (approval failed: ${
+      err instanceof Error ? err.message : String(err)
+    })`
+  }
+}
+
 async function executeScriptStep(
   step: ScriptStep,
   execution: AbilityExecution,
@@ -268,17 +424,35 @@ async function executeScriptStep(
 ): Promise<StepResult> {
   const startedAt = Date.now()
 
-  // User-controlled inputs are shell-quoted in commands; step outputs are not.
-  const command = interpolateVariables(step.run, execution.inputs, execution, {
-    quoteInputs: true,
-  })
+  const flagInput = findFlagLikeInput(step, execution.inputs)
+  if (flagInput) {
+    return makeResult(
+      step.id,
+      startedAt,
+      'failed',
+      undefined,
+      `Input '${flagInput}' appears to be a flag`
+    )
+  }
+
+  const trustError = await ensureProjectScriptTrust(step, execution, ctx)
+  if (trustError) {
+    return makeResult(step.id, startedAt, 'failed', undefined, trustError)
+  }
+
+  // Values are passed via the environment, never spliced into the command.
+  const { command, env: interpolationEnv } = interpolateForShell(
+    step.run,
+    execution.inputs,
+    execution
+  )
 
   console.log(`[abilities] Executing: ${command}`)
 
   try {
     const result = await runScript(command, {
       cwd: step.cwd || ctx.cwd,
-      env: { ...ctx.env, ...step.env },
+      env: { ...ctx.env, ...step.env, ...interpolationEnv },
       signal,
     })
 
@@ -333,6 +507,23 @@ async function executeScriptStep(
 
 const CONTEXT_OUTPUT_LIMIT = 4000
 
+/**
+ * Strip C0 control characters (except tab and newline) and DEL from
+ * untrusted step output. Keeps the text readable while removing terminal
+ * escapes / control sequences that could disguise injected instructions.
+ */
+function stripControlChars(text: string): string {
+  return text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+}
+
+/**
+ * Wrap prior step output in explicit delimiters so an agent consuming the
+ * context block can tell untrusted data from its own instructions.
+ */
+function wrapUntrustedStepOutput(stepId: string, body: string): string {
+  return `<<<UNTRUSTED_STEP_OUTPUT ${stepId}>>>\n${body}\n<<<END_UNTRUSTED_STEP_OUTPUT ${stepId}>>>`
+}
+
 function buildContextBlock(step: Step, execution: AbilityExecution): string {
   const wanted = step.needs?.length ? new Set(step.needs) : null
   const entries: string[] = []
@@ -342,23 +533,28 @@ function buildContextBlock(step: Step, execution: AbilityExecution): string {
     const output = result.output ?? ''
     if (!output) continue
 
+    const safeOutput = stripControlChars(output)
+
     const source = execution.ability.steps.find((s) => s.id === result.stepId)
     if (source?.type === 'agent' && source.summarize) {
-      const lines = output.split('\n')
+      const lines = safeOutput.split('\n')
       if (lines.length > 10) {
         const shown = lines.slice(0, 3).join('\n')
         entries.push(
-          `- ${result.stepId}:\nOutput Summary:\n${shown}\n... (${lines.length - 3} lines omitted)`
+          wrapUntrustedStepOutput(
+            result.stepId,
+            `Output Summary:\n${shown}\n... (${lines.length - 3} lines omitted)`
+          )
         )
         continue
       }
     }
 
     const clipped =
-      output.length > CONTEXT_OUTPUT_LIMIT
-        ? `${output.slice(0, CONTEXT_OUTPUT_LIMIT)}\n[... truncated ...]`
-        : output
-    entries.push(`- ${result.stepId}:\n${clipped}`)
+      safeOutput.length > CONTEXT_OUTPUT_LIMIT
+        ? `${safeOutput.slice(0, CONTEXT_OUTPUT_LIMIT)}\n[... truncated ...]`
+        : safeOutput
+    entries.push(wrapUntrustedStepOutput(result.stepId, clipped))
   }
 
   if (!entries.length) return ''
@@ -499,6 +695,12 @@ function buildExecutionOrder(steps: Step[]): Step[] {
 export interface ExecuteAbilityHooks {
   /** Called synchronously with the live execution object before step 1 runs. */
   onExecutionCreated?: (execution: AbilityExecution) => void
+  /**
+   * Called with the current step's AbortController when a step starts, and
+   * with null when it settles. Lets an execution manager abort in-flight work
+   * (script steps kill their process group on abort).
+   */
+  onStepController?: (controller: AbortController | null) => void
 }
 
 export async function executeAbility(
@@ -596,6 +798,7 @@ export async function executeAbility(
       ctx.onStepStart?.(step)
 
       const controller = new AbortController()
+      hooks?.onStepController?.(controller)
       const dispatch = (async (): Promise<StepResult> => {
         switch (step.type) {
           case 'script':
@@ -640,6 +843,7 @@ export async function executeAbility(
       } else {
         result = await dispatch
       }
+      hooks?.onStepController?.(null)
 
       if (result.status !== 'failed') break
       ctx.onStepFail?.(step, result)
@@ -647,6 +851,17 @@ export async function executeAbility(
     }
     execution.completedSteps.push(result)
     execution.pendingSteps = execution.pendingSteps.filter((s) => s.id !== step.id)
+
+    // A manager may have cancelled (and aborted) the live execution while
+    // this step ran. Preserve the cancelled status instead of overwriting it
+    // with the aborted step's failure. Read through a widened local because
+    // the loop's earlier cancel check narrows the type.
+    const statusAfterStep: string = execution.status
+    if (statusAfterStep === 'cancelled') {
+      execution.currentStep = null
+      execution.completedAt ??= Date.now()
+      return execution
+    }
 
     if (result.status === 'failed') {
       if (effectiveOnFailure === 'continue') {

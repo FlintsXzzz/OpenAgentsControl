@@ -107,6 +107,51 @@ Runs a shell command deterministically.
   on_failure: stop
 ```
 
+#### How inputs and step outputs reach a script
+
+Script commands never splice values into the shell text. Each value is
+exported as an environment variable and the placeholder becomes a quoted
+expansion:
+
+- `{{inputs.version}}` → `"$AB_INPUT_VERSION"` (env `AB_INPUT_VERSION`)
+- `{{steps.build.output}}` → `"$AB_STEP_BUILD_OUTPUT"` (env `AB_STEP_BUILD_OUTPUT`)
+
+Names are uppercased and non-alphanumeric characters become `_`; collisions get
+a numeric suffix. Scalars are stringified, objects/arrays are JSON-encoded. The
+shell parses the command first and expands the values afterwards, so a value
+containing quotes, `;`, `$(...)`, newlines, or a literal `{{steps.x.output}}` is
+passed through verbatim as data and is never re-substituted or executed.
+
+Because the value is inserted as `"$VAR"`, an author's own surrounding quotes
+matter:
+
+```yaml
+run: echo {{inputs.name}}        # → echo "$AB_INPUT_NAME"      (fully quoted)
+run: echo "{{inputs.name}}"      # → echo ""$AB_INPUT_NAME""    (still one argument, but sh word-splits the value on spaces)
+run: echo '{{inputs.name}}'      # → echo '"$AB_INPUT_NAME"'    (single quotes: literal, no expansion!)
+```
+
+Use a bare placeholder or double quotes around it; never single quotes.
+
+Values that look like command-line flags (`-rf`, `--force`) are rejected unless
+they are numeric (`-5`), since the receiving program would parse them as
+options. This is a mitigation, not a guarantee: a value embedded in a larger
+argument (`--name={{inputs.x}}`) is not a flag. Put `--` before positional
+arguments when in doubt.
+
+#### Project trust
+
+Abilities loaded from a project directory (`.opencode/abilities`) are marked
+`source: project`. Script steps in project abilities require explicit trust:
+
+- set `OPENCODE_ABILITIES_TRUST_PROJECT=1`, or
+- provide an approval handler (the plugin's approval channel) and approve the
+  request.
+
+Without either, the step fails closed with `project ability not trusted`. SDK
+users that pass no approval handler must opt in with the environment variable.
+Global abilities (`~/.config/opencode/abilities`) are not gated.
+
 ### Agent
 
 Calls an OpenAgents Control agent.

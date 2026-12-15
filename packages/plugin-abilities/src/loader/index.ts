@@ -3,12 +3,44 @@ import * as path from 'path'
 import { glob } from 'glob'
 import { parse as parseYaml } from 'yaml'
 import type { Ability, LoadedAbility, LoaderOptions } from '../types/index.js'
+import { validateAbility } from '../validator/index.js'
 
 const ABILITY_FILENAME = 'ability.yaml'
 const ABILITY_PATTERNS = ['*.yaml', '*/ability.yaml', '*/*.yaml', '*/*/ability.yaml']
 
 const DEFAULT_PROJECT_DIR = '.opencode/abilities'
 const DEFAULT_GLOBAL_DIR = '~/.config/opencode/abilities'
+
+// Trigger patterns are compiled at match time; cap their length so a
+// pathological regex cannot be used as a ReDoS foot-gun.
+const MAX_TRIGGER_PATTERN_LENGTH = 500
+
+/**
+ * Drop trigger patterns that do not compile or exceed the length cap.
+ * A single bad pattern should not make the whole ability unloadable.
+ */
+function sanitizeTriggerPatterns(ability: Ability, filePath: string): void {
+  const patterns = ability.triggers?.patterns
+  if (!patterns) return
+
+  const kept: string[] = []
+  for (const pattern of patterns) {
+    if (typeof pattern !== 'string') continue
+    if (pattern.length > MAX_TRIGGER_PATTERN_LENGTH) {
+      console.warn(
+        `[abilities] Ignoring trigger pattern in ${filePath}: longer than ${MAX_TRIGGER_PATTERN_LENGTH} characters`
+      )
+      continue
+    }
+    try {
+      new RegExp(pattern)
+      kept.push(pattern)
+    } catch {
+      console.warn(`[abilities] Ignoring invalid trigger pattern in ${filePath}: ${pattern}`)
+    }
+  }
+  ability.triggers = { ...ability.triggers, patterns: kept }
+}
 
 function expandHome(filePath: string): string {
   if (filePath.startsWith('~/')) {
@@ -71,6 +103,23 @@ async function loadAbilityFile(
       },
     }
 
+    // Drop unusable trigger patterns before validation so one bad regex
+    // does not reject the whole ability.
+    sanitizeTriggerPatterns(ability, filePath)
+
+    // Validate before registering. Invalid abilities are skipped loudly
+    // rather than surfacing later as a runtime failure.
+    const validation = validateAbility(ability)
+    if (!validation.valid) {
+      const errors = validation.errors.map((e) => `${e.path}: ${e.message}`).join('; ')
+      console.warn(`[abilities] Skipping invalid ability ${filePath}: ${errors}`)
+      return null
+    }
+
+    // Attach the origin after validation: the zod schema strips unknown
+    // keys, so this must happen on the object we return, not before parse.
+    ability.source = source
+
     return { ability, filePath, source }
   } catch (error) {
     console.error(`[abilities] Failed to load ${filePath}:`, error)
@@ -125,8 +174,16 @@ export async function loadAbilities(
     }
   }
 
+  // Project abilities intentionally win over global ones with the same
+  // name. Warn so a silent shadow is visible to the user.
   const projectAbilities = await discoverAbilities(projectDir, 'project')
   for (const loaded of projectAbilities) {
+    const existing = abilities.get(loaded.ability.name)
+    if (existing?.source === 'global') {
+      console.warn(
+        `[abilities] Project ability '${loaded.ability.name}' at ${loaded.filePath} shadows global ability at ${existing.filePath}`
+      )
+    }
     abilities.set(loaded.ability.name, loaded)
   }
 

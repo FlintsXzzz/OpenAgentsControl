@@ -96,6 +96,47 @@ describe('ExecutionManager', () => {
     expect(manager.getActive()).toBeNull();
   });
 
+  test('cancelActive aborts an in-flight script instead of waiting for it', async () => {
+    const ability: Ability = {
+      name: 'long-script',
+      description: 'Thirty second sleep',
+      steps: [{ id: 's1', type: 'script', run: 'sleep 30' }],
+    };
+
+    const promise = manager.execute(ability, {}, ctx);
+    await delay(200);
+
+    const cancelStart = Date.now();
+    expect(manager.cancelActive()).toBe(true);
+
+    const execution = await promise;
+    const elapsed = Date.now() - cancelStart;
+
+    expect(execution.status).toBe('cancelled');
+    expect(elapsed).toBeLessThan(2000);
+  });
+
+  test('a throw before execution creation does not leave the manager stuck', async () => {
+    const broken = {
+      name: 'broken',
+      description: 'Steps getter throws',
+      get steps(): never {
+        throw new Error('boom');
+      },
+    } as unknown as Ability;
+
+    await expect(manager.execute(broken, {}, ctx)).rejects.toThrow('boom');
+    expect(manager.getActive()).toBeNull();
+
+    const ok: Ability = {
+      name: 'after-throw',
+      description: 'Runs after the throw',
+      steps: [{ id: 's1', type: 'script', run: 'echo ok' }],
+    };
+    const execution = await manager.execute(ok, {}, ctx);
+    expect(execution.status).toBe('completed');
+  });
+
   test('unknown step types fail clearly instead of crashing on missing run', async () => {
     const ability: Ability = {
       name: 'bogus-step',

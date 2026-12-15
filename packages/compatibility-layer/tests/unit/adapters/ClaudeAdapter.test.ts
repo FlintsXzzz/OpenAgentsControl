@@ -481,6 +481,18 @@ Always provide detailed responses.`;
       expect(result.configs[0].fileName).toBe(".claude/agents/CodeAnalyzer.md");
     });
 
+    it("sanitizes a traversal name so the file stays under .claude/agents", async () => {
+      const agent = createSubagent();
+      agent.frontmatter.name = "../../evil";
+
+      const result = await adapter.fromOAC(agent);
+
+      expect(result.success).toBe(true);
+      expect(result.configs[0].fileName).toBe(".claude/agents/evil.md");
+      expect(result.configs[0].fileName.startsWith(".claude/agents/")).toBe(true);
+      expect(result.configs[0].fileName).not.toContain("..");
+    });
+
     it("generates proper YAML frontmatter in agent.md", async () => {
       const agent = createSubagent();
 
