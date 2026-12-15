@@ -1,19 +1,27 @@
+# Dependabot policy: one bot per repo. Dependabot is the standard; Renovate was
+# removed because two bots competing produced duplicate/conflicting PRs
+# (47 bot PRs in one week).
+# - weekly on mondays, max 10 open PRs
+# - minor+patch grouped per ecosystem; majors stay ungrouped so each is
+#   reviewed individually (apply label "deps-major-needs-compat" at review)
+# - entries only exist for directories that actually contain manifests
 version: 2
-
 updates:
-  # GitHub Actions — keeps workflow action versions (and their SHA pins) current.
-  # Scoped to actions only: the repo's primary lockfile is bun.lock, and
-  # Dependabot's npm ecosystem would update package-lock.json without syncing
-  # bun.lock, causing lockfile drift. Dependency (npm) vulnerabilities are
-  # instead caught at PR time by dependency-review.yml.
-  - package-ecosystem: github-actions
-    directory: /
+# Actions only: the primary lockfile is bun.lock, and an npm ecosystem
+    # would update package-lock.json without syncing bun.lock (lockfile drift).
+    # npm vulnerabilities are caught at PR time by dependency-review.yml.
+  - package-ecosystem: "github-actions"
+    directory: "/"
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
     groups:
-      github-actions:
+      github-actions-root-minor-and-patch:
         patterns:
           - "*"
-    commit-message:
-      prefix: "ci"
+        update-types:
+          - "minor"
+          - "patch"
