@@ -106,6 +106,45 @@ describe('validateAbility', () => {
   })
 })
 
+describe('schema field surface', () => {
+  it('keeps the ability version', () => {
+    const result = validateAbility({
+      name: 'versioned',
+      description: 'Has a version',
+      version: '1.2.3',
+      steps: [{ id: 's', type: 'script', run: 'echo' }],
+    })
+
+    expect(result.valid).toBe(true)
+    expect(result.ability?.version).toBe('1.2.3')
+  })
+
+  it('strips fields that are no longer part of the schema', () => {
+    const result = validateAbility({
+      name: 'legacy',
+      description: 'Legacy fields',
+      hooks: { before: ['x'], after: ['y'] },
+      settings: { parallel: true, approval: 'checkpoint', enforcement: 'strict' },
+      steps: [
+        { id: 'a', type: 'agent', agent: 'oracle', prompt: 'Help', context: ['file.md'] },
+        { id: 's', type: 'skill', skill: 'test-skill', inputs: { foo: 'bar' } },
+      ],
+    })
+
+    expect(result.valid).toBe(true)
+    // AbilitySchema is a plain z.object, so unknown keys are stripped, not
+    // rejected. Removed fields therefore degrade to "ignored", exactly like
+    // any other unknown key.
+    const ability = result.ability as any
+    expect(ability.hooks).toBeUndefined()
+    expect(ability.settings.parallel).toBeUndefined()
+    expect(ability.settings.approval).toBeUndefined()
+    expect(ability.settings.enforcement).toBe('strict')
+    expect(ability.steps[0].context).toBeUndefined()
+    expect(ability.steps[1].inputs).toBeUndefined()
+  })
+})
+
 describe('validateInputs', () => {
   const ability: Ability = {
     name: 'test',

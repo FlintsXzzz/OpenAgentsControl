@@ -332,6 +332,76 @@ describe("on_failure 'ask'", () => {
   })
 })
 
+describe('when conditions', () => {
+  it('skips and warns when the when expression is unsupported', async () => {
+    const warnings: string[] = []
+    const originalWarn = console.warn
+    console.warn = (...args: unknown[]) => { warnings.push(args.map(String).join(' ')) }
+    try {
+      const ability: Ability = {
+        name: 'unsupported-when',
+        description: 'Unsupported when expression',
+        steps: [
+          {
+            id: 'gated',
+            type: 'script',
+            run: 'echo should-not-run',
+            when: 'inputs.env =~ "prod"',
+          },
+        ],
+      }
+
+      const result = await executeAbility(ability, { env: 'prod' }, createMockContext())
+
+      expect(result.status).toBe('completed')
+      expect(result.completedSteps[0].status).toBe('skipped')
+      expect(warnings.some((w) => w.includes("Unsupported when condition 'inputs.env =~"))).toBe(true)
+    } finally {
+      console.warn = originalWarn
+    }
+  })
+
+  it('warns when an operator is mis-parsed as part of the literal', async () => {
+    const warnings: string[] = []
+    const originalWarn = console.warn
+    console.warn = (...args: unknown[]) => { warnings.push(args.map(String).join(' ')) }
+    try {
+      const ability: Ability = {
+        name: 'triple-equals',
+        description: 'Triple equals is not supported',
+        steps: [{ id: 'gated', type: 'script', run: 'echo nope', when: 'inputs.env === "prod"' }],
+      }
+
+      const result = await executeAbility(ability, { env: 'prod' }, createMockContext())
+
+      expect(result.completedSteps[0].status).toBe('skipped')
+      expect(warnings.some((w) => w.includes('Unsupported when condition'))).toBe(true)
+    } finally {
+      console.warn = originalWarn
+    }
+  })
+
+  it('does not warn for supported when expressions', async () => {
+    const warnings: string[] = []
+    const originalWarn = console.warn
+    console.warn = (...args: unknown[]) => { warnings.push(args.map(String).join(' ')) }
+    try {
+      const ability: Ability = {
+        name: 'supported-when',
+        description: 'Supported when expression',
+        steps: [{ id: 'gated', type: 'script', run: 'echo ran', when: 'inputs.env == "prod"' }],
+      }
+
+      const result = await executeAbility(ability, { env: 'prod' }, createMockContext())
+
+      expect(result.completedSteps[0].status).toBe('completed')
+      expect(warnings.filter((w) => w.includes('Unsupported when'))).toHaveLength(0)
+    } finally {
+      console.warn = originalWarn
+    }
+  })
+})
+
 describe('shell injection hardening', () => {
   it('keeps a malicious input as one literal argument', async () => {
     const pwned = path.join(os.tmpdir(), `pwned-${Date.now()}-${Math.random().toString(36).slice(2)}`)

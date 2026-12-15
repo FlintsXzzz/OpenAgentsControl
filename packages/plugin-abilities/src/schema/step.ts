@@ -52,14 +52,12 @@ export const AgentStepSchema = BaseStepSchema.extend({
   type: z.literal('agent'),
   agent: z.string().min(1, 'Agent name is required'),
   prompt: z.string().min(1, 'Prompt is required'),
-  context: z.array(z.string()).optional(),
   summarize: z.union([z.boolean(), z.string()]).optional(),
 })
 
 export const SkillStepSchema = BaseStepSchema.extend({
   type: z.literal('skill'),
   skill: z.string().min(1, 'Skill name is required'),
-  inputs: z.record(z.string(), z.unknown()).optional(),
 })
 
 export const ApprovalOptionSchema = z.object({
@@ -94,15 +92,8 @@ export const TriggersSchema = z.object({
 
 export const SettingsSchema = z.object({
   timeout: z.string().optional(),
-  parallel: z.boolean().optional(),
   enforcement: z.enum(['strict', 'normal', 'loose']).optional(),
-  approval: z.enum(['plan', 'checkpoint', 'none']).optional(),
   on_failure: z.enum(['stop', 'continue', 'retry', 'ask']).optional(),
-})
-
-export const HooksSchema = z.object({
-  before: z.array(z.string()).optional(),
-  after: z.array(z.string()).optional(),
 })
 
 export const AbilitySchema = z.object({
@@ -116,7 +107,6 @@ export const AbilitySchema = z.object({
   inputs: z.record(z.string(), InputDefinitionSchema).optional(),
   steps: z.array(StepSchema).min(1, 'At least one step is required'),
   settings: SettingsSchema.optional(),
-  hooks: HooksSchema.optional(),
   compatible_agents: z.array(z.string()).optional(),
   exclusive_agent: z.string().optional(),
 })
