@@ -8,24 +8,30 @@
  * - No session management
  */
 
+import type { z } from 'zod'
+import type {
+  AbilitySchema,
+  AgentStepSchema,
+  ApprovalOptionSchema,
+  ApprovalStepSchema,
+  BaseStepSchema,
+  HooksSchema,
+  InputDefinitionSchema,
+  ScriptStepSchema,
+  SettingsSchema,
+  SkillStepSchema,
+  StepSchema,
+  TriggersSchema,
+  ValidationConfigSchema,
+  WorkflowStepSchema,
+} from '../schema/step.js'
+
 // ─────────────────────────────────────────────────────────────
 // INPUT TYPES
 // ─────────────────────────────────────────────────────────────
 
-export type InputType = 'string' | 'number' | 'boolean' | 'array' | 'object'
-
-export interface InputDefinition {
-  type: InputType
-  required?: boolean
-  default?: unknown
-  description?: string
-  pattern?: string
-  enum?: string[]
-  minLength?: number
-  maxLength?: number
-  min?: number
-  max?: number
-}
+export type InputDefinition = z.infer<typeof InputDefinitionSchema>
+export type InputType = InputDefinition['type']
 
 export type InputValues = Record<string, unknown>
 
@@ -33,101 +39,31 @@ export type InputValues = Record<string, unknown>
 // STEP TYPES (mirrors the validator StepSchema discriminated union)
 // ─────────────────────────────────────────────────────────────
 
-export interface StepValidation {
-  exit_code?: number
-  stdout_contains?: string
-  stderr_contains?: string
-  file_exists?: string
-}
-
-export interface BaseStep {
-  id: string
-  description?: string
-  needs?: string[]
-  when?: string
-  timeout?: string
-  on_failure?: 'stop' | 'continue' | 'retry' | 'ask'
-  max_retries?: number
-}
-
-export interface ScriptStep extends BaseStep {
-  type: 'script'
-  run: string
-  cwd?: string
-  env?: Record<string, string>
-  validation?: StepValidation
-}
-
-export interface AgentStep extends BaseStep {
-  type: 'agent'
-  agent: string
-  prompt: string
-  context?: string[]
-  summarize?: boolean | string
-}
-
-export interface SkillStep extends BaseStep {
-  type: 'skill'
-  skill: string
-  inputs?: Record<string, unknown>
-}
-
-export interface ApprovalOption {
-  label: string
-  value: string
-}
-
-export interface ApprovalStep extends BaseStep {
-  type: 'approval'
-  prompt: string
-  options?: ApprovalOption[]
-}
-
-export interface WorkflowStep extends BaseStep {
-  type: 'workflow'
-  workflow: string
-  inputs?: Record<string, unknown>
-}
-
-export type Step = ScriptStep | AgentStep | SkillStep | ApprovalStep | WorkflowStep
+export type StepValidation = z.infer<typeof ValidationConfigSchema>
+export type BaseStep = z.infer<typeof BaseStepSchema>
+export type ScriptStep = z.infer<typeof ScriptStepSchema>
+export type AgentStep = z.infer<typeof AgentStepSchema>
+export type SkillStep = z.infer<typeof SkillStepSchema>
+export type ApprovalOption = z.infer<typeof ApprovalOptionSchema>
+export type ApprovalStep = z.infer<typeof ApprovalStepSchema>
+export type WorkflowStep = z.infer<typeof WorkflowStepSchema>
+export type Step = z.infer<typeof StepSchema>
 
 // ─────────────────────────────────────────────────────────────
 // ABILITY DEFINITION
 // ─────────────────────────────────────────────────────────────
 
-export interface AbilityTriggers {
-  keywords?: string[]
-  patterns?: string[]
-}
+export type AbilityTriggers = z.infer<typeof TriggersSchema>
 
-export type AbilityEnforcement = 'strict' | 'normal' | 'loose'
-export type AbilityOnFailure = 'stop' | 'continue' | 'retry' | 'ask'
-export type AbilityApprovalMode = 'plan' | 'checkpoint' | 'none'
+export type AbilitySettings = z.infer<typeof SettingsSchema>
+export type AbilityEnforcement = NonNullable<AbilitySettings['enforcement']>
+export type AbilityOnFailure = NonNullable<AbilitySettings['on_failure']>
+export type AbilityApprovalMode = NonNullable<AbilitySettings['approval']>
 
-export interface AbilitySettings {
-  timeout?: string
-  parallel?: boolean
-  enforcement?: AbilityEnforcement
-  approval?: AbilityApprovalMode
-  on_failure?: AbilityOnFailure
-}
+export type AbilityHooks = z.infer<typeof HooksSchema>
 
-export interface AbilityHooks {
-  before?: string[]
-  after?: string[]
-}
-
-export interface Ability {
-  name: string
-  description: string
-  version?: string
-  triggers?: AbilityTriggers
-  inputs?: Record<string, InputDefinition>
-  steps: Step[]
-  settings?: AbilitySettings
-  hooks?: AbilityHooks
-  compatible_agents?: string[]
-  exclusive_agent?: string
+// The schema describes the on-disk YAML; `_meta` is attached at load time.
+export type Ability = z.infer<typeof AbilitySchema> & {
   _meta?: {
     filePath: string
     directory: string
