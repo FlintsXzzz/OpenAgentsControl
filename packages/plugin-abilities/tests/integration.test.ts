@@ -7,6 +7,10 @@ import { executeAbility } from '../src/executor/index.js'
 import { ExecutionManager } from '../src/executor/execution-manager.js'
 import type { Ability, ExecutorContext } from '../src/types/index.js'
 
+// Abilities loaded from disk are project-sourced; script steps require
+// explicit trust. These tests exercise execution, not the trust gate.
+process.env.OPENCODE_ABILITIES_TRUST_PROJECT = '1'
+
 const TEST_ABILITIES_DIR = path.join(process.cwd(), 'test-abilities')
 
 const createMockContext = (): ExecutorContext => ({
@@ -98,7 +102,7 @@ steps:
     expect(loaded).toBeDefined()
   })
 
-  it('should reject invalid abilities during validation', async () => {
+  it('should skip invalid abilities at load time', async () => {
     const invalidYaml = `
 name: invalid-ability
 description: Missing name field actually has name, but empty steps
@@ -109,16 +113,23 @@ steps: []
       invalidYaml
     )
 
-    const abilities = await loadAbilities({
-      projectDir: TEST_ABILITIES_DIR,
-      includeGlobal: false,
-    })
+    const warnings: string[] = []
+    const originalWarn = console.warn
+    console.warn = (...args: unknown[]) => { warnings.push(args.map(String).join(' ')) }
+    let abilities: Awaited<ReturnType<typeof loadAbilities>>
+    try {
+      abilities = await loadAbilities({
+        projectDir: TEST_ABILITIES_DIR,
+        includeGlobal: false,
+      })
+    } finally {
+      console.warn = originalWarn
+    }
 
-    const loaded = abilities.get('invalid-ability')
-    expect(loaded).toBeDefined()
-
-    const result = validateAbility(loaded!.ability)
-    expect(result.valid).toBe(false)
+    // Behavior change (intended): the loader validates and skips invalid
+    // abilities instead of registering them for a later runtime failure.
+    expect(abilities.has('invalid-ability')).toBe(false)
+    expect(warnings.some((w) => w.includes('Skipping invalid ability'))).toBe(true)
   })
 })
 

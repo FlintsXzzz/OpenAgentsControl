@@ -5,6 +5,10 @@ import * as path from 'path'
 import { AbilitiesPlugin } from '../src/plugin.js'
 import { executeAbility } from '../src/executor/index.js'
 
+// Abilities loaded from disk are project-sourced; script steps require
+// explicit trust. These tests exercise execution, not the trust gate.
+process.env.OPENCODE_ABILITIES_TRUST_PROJECT = '1'
+
 describe('Agent Attachment', () => {
   let plugin: AbilitiesPlugin
 
@@ -326,6 +330,38 @@ describe('ability-level enforcement', () => {
 
     await expect(
       plugin.handleToolExecuteBefore({ tool: 'bash' }, { args: {} })
+    ).resolves.toBeUndefined()
+  })
+
+  test('ability.cancel is blocked during a script step', async () => {
+    await plugin.initialize(ctx, { abilities: { enforcement: 'strict' } })
+    setActiveExecution({
+      name: 'script-ability',
+      description: 'Script step running',
+      steps: [],
+    })
+
+    await expect(
+      plugin.handleToolExecuteBefore({ tool: 'ability.cancel' }, { args: {} })
+    ).rejects.toThrow(/blocked/)
+  })
+
+  test('normal enforcement blocks structured edit tools too', async () => {
+    await plugin.initialize(ctx, { abilities: { enforcement: 'normal' } })
+    setActiveExecution({
+      name: 'normal-ability',
+      description: 'Normal enforcement',
+      steps: [],
+    })
+
+    for (const tool of ['patch', 'apply_patch']) {
+      await expect(
+        plugin.handleToolExecuteBefore({ tool }, { args: {} })
+      ).rejects.toThrow(/blocked/)
+    }
+
+    await expect(
+      plugin.handleToolExecuteBefore({ tool: 'read' }, { args: {} })
     ).resolves.toBeUndefined()
   })
 })

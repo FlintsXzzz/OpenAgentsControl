@@ -11,10 +11,12 @@ import { executeAbility } from './executor/index.js'
  */
 
 // Read-only/status tools that are safe during any step type.
+// `ability.cancel` is deliberately NOT here: cancelling mid-step is only
+// allowed where the step's own policy permits it (e.g. approval steps), so a
+// script step cannot be cancelled through the very tool channel it blocks.
 export const READ_ONLY_ALLOWED_TOOLS = [
   'ability.list',
   'ability.status',
-  'ability.cancel',
   'read',
   'glob',
   'grep',

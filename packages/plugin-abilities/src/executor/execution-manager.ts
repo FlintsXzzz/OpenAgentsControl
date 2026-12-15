@@ -13,6 +13,7 @@ const MAX_EXECUTION_HISTORY = 50
 
 export class ExecutionManager {
   private activeExecution: AbilityExecution | null = null
+  private activeAbort: AbortController | null = null
   private history = new Map<string, AbilityExecution>()
 
   async execute(
@@ -32,24 +33,35 @@ export class ExecutionManager {
     // (plugin tool-blocking and sdk status/waitFor polling rely on it).
     // Previously the execution was only recorded after completion,
     // when activeExecution was immediately cleared again.
-    const execution = await executeAbility(ability, inputs, ctx, {
-      onExecutionCreated: (live) => {
-        this.activeExecution = live
-      },
-    })
+    let live: AbilityExecution | null = null
+    try {
+      const execution = await executeAbility(ability, inputs, ctx, {
+        onExecutionCreated: (created) => {
+          live = created
+          this.activeExecution = created
+        },
+        onStepController: (controller) => {
+          this.activeAbort = controller
+        },
+      })
 
-    if (this.activeExecution === execution) {
-      this.activeExecution = null
+      this.history.set(execution.id, execution)
+      while (this.history.size > MAX_EXECUTION_HISTORY) {
+        const oldest = this.history.keys().next().value
+        if (oldest === undefined) break
+        this.history.delete(oldest)
+      }
+
+      return execution
+    } finally {
+      // Always release the slot, even if the executor throws before or
+      // after creating the live execution (previously a throw left the
+      // manager stuck 'running' forever).
+      if (this.activeExecution === live) {
+        this.activeExecution = null
+      }
+      this.activeAbort = null
     }
-
-    this.history.set(execution.id, execution)
-    while (this.history.size > MAX_EXECUTION_HISTORY) {
-      const oldest = this.history.keys().next().value
-      if (oldest === undefined) break
-      this.history.delete(oldest)
-    }
-
-    return execution
   }
 
   getActive(): AbilityExecution | null {
@@ -78,11 +90,14 @@ export class ExecutionManager {
     if (!this.activeExecution || this.activeExecution.status !== 'running') {
       return false
     }
-    // Cooperative: the executor checks status between steps and stops.
-    // The currently running script step itself is not killed.
+    // Mark cancelled for cooperative checks between steps, then abort the
+    // in-flight step. Script steps kill their process group on abort, so a
+    // long-running command stops promptly instead of running to completion.
     this.activeExecution.status = 'cancelled'
     this.activeExecution.error = 'Cancelled by user'
     this.activeExecution.completedAt = Date.now()
+    this.activeAbort?.abort()
+    this.activeAbort = null
     this.activeExecution = null
     return true
   }

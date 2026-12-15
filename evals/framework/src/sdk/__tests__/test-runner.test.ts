@@ -104,6 +104,40 @@ describe.skipIf(skipIntegration)('TestRunner Integration', () => {
 });
 
 // Unit tests that don't require a running server
+describe('TestRunner auto-approve gate', () => {
+  const runner = new TestRunner();
+  const testCase = {
+    approvalStrategy: { type: 'auto-approve' },
+  } as unknown as TestCase;
+
+  const withEnv = <T>(value: string | undefined, fn: () => T): T => {
+    const previous = process.env.EVALS_ALLOW_AUTO_APPROVE;
+    if (value === undefined) delete process.env.EVALS_ALLOW_AUTO_APPROVE;
+    else process.env.EVALS_ALLOW_AUTO_APPROVE = value;
+    try {
+      return fn();
+    } finally {
+      if (previous === undefined) delete process.env.EVALS_ALLOW_AUTO_APPROVE;
+      else process.env.EVALS_ALLOW_AUTO_APPROVE = previous;
+    }
+  };
+
+  it('refuses auto-approve without the env opt-in', () => {
+    withEnv(undefined, () => {
+      expect(() => (runner as any).createApprovalStrategy(testCase)).toThrow(
+        /EVALS_ALLOW_AUTO_APPROVE/
+      );
+    });
+  });
+
+  it('creates the strategy when EVALS_ALLOW_AUTO_APPROVE=1', () => {
+    withEnv('1', () => {
+      const strategy = (runner as any).createApprovalStrategy(testCase);
+      expect(strategy.describe()).toContain('Auto-approve');
+    });
+  });
+});
+
 describe('TestRunner Unit', () => {
   it('should create with default options', () => {
     const runner = new TestRunner();

@@ -51,9 +51,30 @@ export class ContextDiscovery {
     return definitions;
   }
 
+  /**
+   * Resolve a context file path, rejecting absolute paths and any path that
+   * escapes rootDir. Returns null (the existing failure convention) with a
+   * warning when the path is not contained.
+   */
+  private resolveInsideRoot(requested: string): string | null {
+    if (path.isAbsolute(requested)) {
+      console.warn(`Refusing absolute context path ${requested}`);
+      return null;
+    }
+    const root = path.resolve(this.rootDir);
+    const resolved = path.resolve(root, requested);
+    const relative = path.relative(root, resolved);
+    if (relative.startsWith('..') || path.isAbsolute(relative)) {
+      console.warn(`Refusing context path outside root directory: ${requested}`);
+      return null;
+    }
+    return resolved;
+  }
+
   async loadContext(definition: ContextDefinition): Promise<LoadedContext | null> {
     if (definition.type === 'file') {
-      const filePath = path.resolve(this.rootDir, definition.path);
+      const filePath = this.resolveInsideRoot(definition.path);
+      if (!filePath) return null;
       try {
         const content = await fs.readFile(filePath, 'utf-8');
         return {

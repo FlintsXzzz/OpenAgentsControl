@@ -7,10 +7,43 @@
  * @module cli/utils
  */
 
+import path from "path";
 import chalk from "chalk";
 import ora, { type Ora } from "ora";
 import type { GlobalOptions, OutputFormat, CommandResult, Platform } from "./types.js";
 import { PLATFORM_NAMES } from "./types.js";
+
+// ============================================================================
+// SAFE PATHS
+// ============================================================================
+
+/**
+ * Neutralize a relative path supplied by an agent/adapter: split on both
+ * separators, drop empty, `.` and `..` segments, and rejoin with `/`.
+ * Absolute paths therefore become relative.
+ */
+export const sanitizeRelativePath = (requested: string): string =>
+  requested
+    .split(/[\\/]+/)
+    .filter((segment) => segment && segment !== "." && segment !== "..")
+    .join("/");
+
+/**
+ * Resolve `requested` under `baseDir`, sanitizing traversal segments and
+ * refusing anything that still resolves outside the base. Throws instead of
+ * writing outside the intended target.
+ */
+export const safeJoin = (baseDir: string, requested: string): string => {
+  const base = path.resolve(baseDir);
+  const resolved = path.resolve(base, sanitizeRelativePath(requested));
+  const relative = path.relative(base, resolved);
+
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+    throw new Error(`Refusing to write outside ${base}: ${requested}`);
+  }
+
+  return resolved;
+};
 
 // ============================================================================
 // LOGGING

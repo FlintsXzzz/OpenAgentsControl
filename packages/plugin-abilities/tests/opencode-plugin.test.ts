@@ -4,6 +4,10 @@ import * as os from 'os'
 import * as path from 'path'
 import { AbilitiesPlugin } from '../src/opencode-plugin.js'
 
+// Abilities loaded from disk are project-sourced; script steps require
+// explicit trust. These tests exercise execution, not the trust gate.
+process.env.OPENCODE_ABILITIES_TRUST_PROJECT = '1'
+
 describe('opencode-plugin entrypoint', () => {
   let dir: string | undefined
 

@@ -447,7 +447,11 @@ class AbilitiesPlugin {
         )
       }
     } else if (enforcement === 'normal') {
-      const destructiveTools = ['write', 'edit', 'bash', 'task']
+      // Normal mode is a lighter gate than strict: only tools that can
+      // mutate state or run arbitrary commands are blocked. Keep this list
+      // in sync with the destructive tool surface (patch/apply_patch are the
+      // structured-edit variants of write/edit).
+      const destructiveTools = ['write', 'edit', 'bash', 'task', 'patch', 'apply_patch']
       if (destructiveTools.includes(tool) && !allowedTools.includes(tool)) {
         throw new Error(
           `[abilities] Destructive tool '${tool}' blocked during ${currentStep.type} step '${currentStep.id}'.`

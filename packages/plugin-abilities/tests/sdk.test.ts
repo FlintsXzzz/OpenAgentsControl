@@ -4,6 +4,10 @@ import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
 
+// Abilities loaded from disk are project-sourced; script steps require
+// explicit trust. These tests exercise execution, not the trust gate.
+process.env.OPENCODE_ABILITIES_TRUST_PROJECT = '1'
+
 describe('AbilitiesSDK', () => {
   let sdk: AbilitiesSDK
   let tempDir: string

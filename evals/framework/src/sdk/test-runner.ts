@@ -730,6 +730,14 @@ If you see this prompt during a test run, something went wrong with the test set
 
     switch (strategy.type) {
       case 'auto-approve':
+        // Auto-approving every permission request is convenient for local
+        // eval runs but dangerous by default. Require an explicit opt-in.
+        if (process.env.EVALS_ALLOW_AUTO_APPROVE !== '1') {
+          throw new Error(
+            "Auto-approve approval strategy requested but EVALS_ALLOW_AUTO_APPROVE is not set. " +
+              "Set EVALS_ALLOW_AUTO_APPROVE=1 to allow tests to auto-approve permission requests."
+          );
+        }
         return new AutoApproveStrategy();
 
       case 'auto-deny':

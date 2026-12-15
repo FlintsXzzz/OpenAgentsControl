@@ -140,10 +140,11 @@ describe('executeAbility', () => {
     )
 
     expect(result.status).toBe('completed')
-    // Behavior change (intended): {{inputs.*}} is shell-quoted in script
-    // commands, so a substitution inside double quotes keeps its literal
-    // single quotes. The value is still passed as one argument.
-    expect(result.completedSteps[0].output).toContain("Hello 'World'")
+    // Behavior change (intended): script inputs are now passed through the
+    // environment (interpolateForShell) instead of being spliced into the
+    // command text, so `echo "Hello {{inputs.name}}"` renders the natural
+    // `Hello World` (previous behavior injected shell quotes).
+    expect(result.completedSteps[0].output).toContain('Hello World')
   })
 
   it('should skip steps when condition is not met', async () => {
@@ -301,6 +302,36 @@ describe('executeAgentStep', () => {
     expect(receivedPrompt).toContain('Context from prior steps')
     expect(receivedPrompt).toContain('generate')
     expect(receivedPrompt).toContain('GENERATED_DATA_123')
+  })
+
+  it('wraps prior step output in untrusted delimiters and strips control chars', async () => {
+    const ability: Ability = {
+      name: 'delimited-context',
+      description: 'Context delimiters',
+      steps: [
+        { id: 'generate', type: 'script', run: "printf 'DATA\\001INJECTED\\n'" },
+        { id: 'review', type: 'agent', agent: 'reviewer', prompt: 'Review', needs: ['generate'] },
+      ],
+    }
+
+    let receivedPrompt = ''
+    const ctx = createMockContext()
+    ctx.agents = {
+      async call(options) {
+        receivedPrompt = options.prompt
+        return 'Reviewed'
+      },
+      async background(options) {
+        return this.call(options)
+      },
+    }
+
+    await executeAbility(ability, {}, ctx)
+
+    expect(receivedPrompt).toContain('<<<UNTRUSTED_STEP_OUTPUT generate>>>')
+    expect(receivedPrompt).toContain('<<<END_UNTRUSTED_STEP_OUTPUT generate>>>')
+    expect(receivedPrompt).toContain('DATA')
+    expect(receivedPrompt).not.toContain('\u0001')
   })
 })
 
