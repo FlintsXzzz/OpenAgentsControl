@@ -1,10 +1,11 @@
 import type { Plugin } from '@opencode-ai/plugin'
 import { tool } from '@opencode-ai/plugin'
-import type { Ability, LoadedAbility, ExecutorContext } from './types/index.js'
+import type { ExecutorContext, LoadedAbility } from './types/index.js'
 import { loadAbilities } from './loader/index.js'
 import { validateAbility, validateInputs } from './validator/index.js'
-import { executeAbility, formatExecutionResult } from './executor/index.js'
+import { formatExecutionResult } from './executor/index.js'
 import { ExecutionManager } from './executor/execution-manager.js'
+import { READ_ONLY_ALLOWED_TOOLS, buildExecutorContext } from './plugin-core.js'
 
 /**
  * Minimal Abilities Plugin
@@ -17,16 +18,6 @@ import { ExecutionManager } from './executor/execution-manager.js'
  * 
  * NO: sessions, agents, triggers, toasts, cleanup timers
  */
-
-// Tools that are ALWAYS allowed (read-only)
-const ALWAYS_ALLOWED_TOOLS = [
-  'ability.list',
-  'ability.status',
-  'ability.cancel',
-  'read',
-  'glob',
-  'grep',
-]
 
 export const AbilitiesPlugin: Plugin = async (ctx) => {
   const abilities = new Map<string, LoadedAbility>()
@@ -45,21 +36,11 @@ export const AbilitiesPlugin: Plugin = async (ctx) => {
     console.log(`[abilities] Could not load abilities:`, err instanceof Error ? err.message : err)
   }
 
-  const createExecutorContext = (): ExecutorContext => {
-    return {
+  const createExecutorContext = (): ExecutorContext =>
+    buildExecutorContext({
       cwd: ctx.directory,
-      env: {},
-      // Workflow steps resolve/execute sibling abilities loaded above.
-      // agents/skills/approval stay undefined (this entrypoint's flow
-      // is tool-blocking instructions, not executor-internal calls).
-      abilities: {
-        get: (name: string) => abilities.get(name)?.ability,
-        execute: async (ability, inputs) => {
-          return executeAbility(ability, inputs, createExecutorContext())
-        },
-      },
-    }
-  }
+      getAbility: (name: string) => abilities.get(name)?.ability,
+    })
 
   const buildAbilityContextInjection = (execution: any): string => {
     const ability = execution.ability
@@ -113,7 +94,7 @@ export const AbilitiesPlugin: Plugin = async (ctx) => {
         if (!currentStep) return
 
         // Always allow read-only tools
-        if (ALWAYS_ALLOWED_TOOLS.includes(input.tool)) return
+        if (READ_ONLY_ALLOWED_TOOLS.includes(input.tool)) return
 
         // Script steps block ALL other tools (deterministic execution)
         if (currentStep.type === 'script') {

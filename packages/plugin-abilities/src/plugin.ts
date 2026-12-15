@@ -1,8 +1,9 @@
 import type { Ability, LoadedAbility, ExecutorContext, AbilityExecution, Step, AgentStep, SkillStep, ApprovalStep, WorkflowStep } from './types/index.js'
 import { loadAbilities, listAbilities } from './loader/index.js'
 import { validateAbility, validateInputs } from './validator/index.js'
-import { executeAbility, formatExecutionResult } from './executor/index.js'
+import { formatExecutionResult } from './executor/index.js'
 import { ExecutionManager } from './executor/execution-manager.js'
+import { ALWAYS_ALLOWED_TOOLS, buildExecutorContext } from './plugin-core.js'
 
 interface OpencodeClient {
   session: {
@@ -72,20 +73,6 @@ const ALLOWED_TOOLS_BY_STEP_TYPE: Record<string, string[]> = {
   // Workflow steps allow nested ability execution
   workflow: ['ability.run', 'ability.status'],
 }
-
-// Tools always allowed regardless of step (read-only/status tools)
-const ALWAYS_ALLOWED_TOOLS = [
-  'ability.list',
-  'ability.status',
-  'ability.cancel',
-  'todoread',
-  'read',
-  'glob',
-  'grep',
-  'lsp_hover',
-  'lsp_diagnostics',
-  'lsp_document_symbols',
-]
 
 class AbilitiesPlugin {
   private abilities: Map<string, LoadedAbility> = new Map()
@@ -225,37 +212,26 @@ class AbilitiesPlugin {
   }
 
   private createExecutorContext(): ExecutorContext {
-    const ctx = this.ctx
-    const self = this
-
-    // Wire what the executor actually consumes:
-    // - abilities registry, so workflow steps resolve and execute
-    //   sibling abilities loaded by this plugin;
-    // - step callbacks for lifecycle logging.
-    // agents/skills/approval are deliberately NOT wired: the
-    // plugin's agent flow is the tool-blocking instruction path
-    // (getStepInstructions), and executor-internal calls with
-    // placeholder stubs would fake-complete those steps. Leaving
-    // them undefined makes such steps fail clearly instead.
-    return {
-      cwd: ctx?.directory || process.cwd(),
-      env: {},
-      abilities: {
-        get: (name: string) => self.abilities.get(name)?.ability,
-        execute: async (ability, inputs) => {
-          return executeAbility(ability, inputs, self.createExecutorContext())
+    // Wiring lives in plugin-core.ts so both entrypoints share it.
+    // agents/skills/approval stay unwired: the plugin's agent flow is
+    // the tool-blocking instruction path (getStepInstructions), and
+    // executor-internal calls with placeholder stubs would
+    // fake-complete those steps.
+    return buildExecutorContext({
+      cwd: this.ctx?.directory || process.cwd(),
+      getAbility: (name) => this.abilities.get(name)?.ability,
+      hooks: {
+        onStepStart: (step) => {
+          console.log(`[abilities] Step started: ${step.id} (${step.type})`)
+        },
+        onStepComplete: (step, result) => {
+          console.log(`[abilities] Step completed: ${step.id} - ${result.status}`)
+        },
+        onStepFail: (step, result) => {
+          console.log(`[abilities] Step failed: ${step.id} - ${result.error ?? result.status}`)
         },
       },
-      onStepStart: (step) => {
-        console.log(`[abilities] Step started: ${step.id} (${step.type})`)
-      },
-      onStepComplete: (step, result) => {
-        console.log(`[abilities] Step completed: ${step.id} - ${result.status}`)
-      },
-      onStepFail: (step, result) => {
-        console.log(`[abilities] Step failed: ${step.id} - ${result.error ?? result.status}`)
-      },
-    }
+    })
   }
 
   async handleEvent(input: EventInput): Promise<void> {
