@@ -49,10 +49,13 @@ function parseTimeout(value?: string): number | undefined {
   if (!value) return undefined
   const trimmed = value.trim()
   if (!trimmed) return undefined
-  if (/^\d+(\.\d+)?$/.test(trimmed)) return Number(trimmed)
+  // Digit runs are bounded so a pathological string cannot trigger
+  // polynomial backtracking (js/polynomial-redos); no real timeout
+  // needs more than 15 digits.
+  if (/^\d{1,15}(\.\d{1,15})?$/.test(trimmed)) return Number(trimmed)
 
   const unitMs: Record<string, number> = { ms: 1, s: 1000, m: 60_000, h: 3_600_000 }
-  const pattern = /(\d+(?:\.\d+)?)(ms|s|m|h)/g
+  const pattern = /(\d{1,15}(?:\.\d{1,15})?)(ms|s|m|h)/g
   let total = 0
   let consumed = ''
   let match: RegExpExecArray | null
