@@ -205,7 +205,10 @@ jobs:
       
       - name: Install dependencies
         working-directory: evals/framework
-        run: npm ci
+        # Install this package standalone: the repo root is an npm workspace
+        # whose lockfile does not cover every workspace, so a plain `npm ci`
+        # here resolves the whole workspace tree and fails.
+        run: npm ci --workspaces=false
       
       - name: Build framework
         working-directory: evals/framework
