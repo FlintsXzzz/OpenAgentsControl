@@ -137,28 +137,116 @@ describe('executor lifecycle', () => {
     await expect(fs.access(marker)).rejects.toThrow();
   });
 
-  test("on_failure 'retry' currently behaves like 'stop' (no retry loop implemented)", async () => {
+  test("on_failure 'retry' re-executes a failing step until it succeeds", async () => {
+    const events: string[] = [];
+    const attemptMarker = path.join(tmpDir, 'attempted');
+    const lifecycleCtx: ExecutorContext = {
+      ...ctx,
+      onStepStart: (step) => events.push(`start:${step.id}`),
+      onStepComplete: (step) => events.push(`complete:${step.id}`),
+      onStepFail: (step) => events.push(`fail:${step.id}`),
+    };
+
     const ability: Ability = {
-      name: 'fail-retry',
-      description: "on_failure: 'retry' is not implemented by the minimal executor",
+      name: 'fail-retry-recovers',
+      description: 'A flaky step fails once, then succeeds on retry',
       steps: [
         {
           id: 'flaky',
           type: 'script',
-          run: 'exit 1',
+          run: `if [ -f ${attemptMarker} ]; then echo recovered; else touch ${attemptMarker}; exit 1; fi`,
+          validation: { exit_code: 0 },
+          on_failure: 'retry',
+          max_retries: 2,
+        },
+        { id: 'after', type: 'script', run: `touch ${marker}` },
+      ],
+    };
+
+    const execution = await executeAbility(ability, {}, lifecycleCtx);
+
+    expect(execution.status).toBe('completed');
+    expect(execution.completedSteps.map((s) => [s.stepId, s.status])).toEqual([
+      ['flaky', 'completed'],
+      ['after', 'completed'],
+    ]);
+    // The retried step's successful output is available for interpolation.
+    expect(execution.completedSteps[0].output?.trim()).toBe('recovered');
+    // Callbacks fire once per attempt, in order.
+    expect(events).toEqual([
+      'start:flaky',
+      'fail:flaky',
+      'start:flaky',
+      'complete:flaky',
+      'start:after',
+      'complete:after',
+    ]);
+    // Later step ran: the marker exists (fs.access rejects when it does not).
+    await fs.access(marker);
+  });
+
+  test("on_failure 'retry' gives up after max_retries retries and skips later steps", async () => {
+    const attemptLog = path.join(tmpDir, 'attempts.log');
+    const events: string[] = [];
+    const lifecycleCtx: ExecutorContext = {
+      ...ctx,
+      onStepStart: (step) => events.push(`start:${step.id}`),
+      onStepFail: (step) => events.push(`fail:${step.id}`),
+    };
+
+    const ability: Ability = {
+      name: 'fail-retry-exhausted',
+      description: 'Always fails; retried until max_retries is exhausted',
+      steps: [
+        {
+          id: 'boom',
+          type: 'script',
+          run: `echo attempt >> ${attemptLog}; exit 1`,
           validation: { exit_code: 0 },
           on_failure: 'retry',
           max_retries: 3,
         },
-        { id: 'after', type: 'script', run: 'echo after' },
+        { id: 'after', type: 'script', run: `touch ${marker}` },
+      ],
+    };
+
+    const execution = await executeAbility(ability, {}, lifecycleCtx);
+
+    // max_retries counts retries: one initial attempt plus max_retries retries.
+    const attempts = (await fs.readFile(attemptLog, 'utf8')).trim().split('\n');
+    expect(attempts).toHaveLength(4);
+    expect(events.filter((e) => e === 'start:boom')).toHaveLength(4);
+    expect(events.filter((e) => e === 'fail:boom')).toHaveLength(4);
+    expect(execution.status).toBe('failed');
+    expect(execution.error).toBe('Exit code 1, expected 0');
+    expect(execution.completedSteps.map((s) => [s.stepId, s.status])).toEqual([
+      ['boom', 'failed'],
+    ]);
+    await expect(fs.access(marker)).rejects.toThrow();
+  });
+
+  test("on_failure 'retry' defaults to a single retry when max_retries is unset", async () => {
+    const attemptLog = path.join(tmpDir, 'default-attempts.log');
+
+    const ability: Ability = {
+      name: 'fail-retry-default',
+      description: 'No max_retries configured',
+      steps: [
+        {
+          id: 'boom',
+          type: 'script',
+          run: `echo attempt >> ${attemptLog}; exit 1`,
+          validation: { exit_code: 0 },
+          on_failure: 'retry',
+        },
       ],
     };
 
     const execution = await executeAbility(ability, {}, ctx);
 
-    // Documented current behavior: only 'continue' is honored; retry/ask stop.
     expect(execution.status).toBe('failed');
-    expect(execution.completedSteps.map((s) => s.stepId)).toEqual(['flaky']);
+    // Default max_retries is 1, so one initial attempt plus one retry.
+    expect((await fs.readFile(attemptLog, 'utf8')).trim().split('\n')).toHaveLength(2);
   });
 
   test('step callbacks fire in execution order with interpolated step outputs', async () => {
