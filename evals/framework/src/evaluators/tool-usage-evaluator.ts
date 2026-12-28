@@ -290,9 +290,17 @@ export class ToolUsageEvaluator extends BaseEvaluator {
    */
   private generateSuggestion(command: string, antiPattern: { tool: string; example: string }): string {
     // Try to extract file path from command (linear-time scan; no backtracking regex).
+    const trimTrailing = new Set(['"', "'", '.', ',', ';', ':', ')', ']']);
+    const stripToken = (token: string): string => {
+      let start = 0;
+      let end = token.length;
+      while (start < end && (token[start] === '"' || token[start] === "'")) start += 1;
+      while (end > start && trimTrailing.has(token[end - 1])) end -= 1;
+      return token.slice(start, end);
+    };
     const filePath = command
       .split(/\s+/)
-      .map((token) => token.replace(/^["']+|["'.,;:)\]]+$/g, ''))
+      .map(stripToken)
       .find((token) => {
         const dot = token.lastIndexOf('.');
         if (dot <= 0) return false;
