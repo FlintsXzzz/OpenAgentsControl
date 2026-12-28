@@ -299,7 +299,8 @@ function isLikelyPlatformFormat(
   switch (platform) {
     case "claude":
       // Claude uses date suffixes like "20250514"
-      return /claude-.*-\d{8}$/.test(modelId);
+      // Linear-time check: avoid ambiguous `.*` before the date suffix.
+      return modelId.startsWith("claude-") && /-\d{8}$/.test(modelId);
     case "cursor":
     case "windsurf":
       // These typically use simpler IDs
@@ -317,12 +318,7 @@ function guessOACModelId(platformId: string): string {
   let guessed = platformId.replace(/-\d{8}$/, "");
 
   // Normalize common variations
-  guessed = guessed
-    .replace(/^claude-(\d+)-(\d+)-/, "claude-$1.$2-") // claude-3-5 → claude-3.5
-    .replace(/^claude-(\d+)-/, "claude-$1-") // keep claude-3- as is
-    .replace(/-sonnet$/, "-sonnet") // ensure sonnet suffix
-    .replace(/-opus$/, "-opus") // ensure opus suffix
-    .replace(/-haiku$/, "-haiku"); // ensure haiku suffix
+  guessed = guessed.replace(/^claude-(\d+)-(\d+)-/, "claude-$1.$2-"); // claude-3-5 → claude-3.5
 
   return guessed;
 }

@@ -119,7 +119,7 @@ export class ToolUsageEvaluator extends BaseEvaluator {
     /^\s*cd\s+/i,            // navigation
     /^\s*pwd\s*/i,           // current directory
     /^\s*which\s+/i,         // command location
-    /^\s*echo\s+[^>]+$/i,    // echo to stdout (not redirection)
+    /^\s*echo\s+\S[^>]*$/i,  // echo to stdout (not redirection)
     /\|/,                    // Any command with pipes is complex bash
   ];
 
@@ -289,9 +289,16 @@ export class ToolUsageEvaluator extends BaseEvaluator {
    * Generate a specific suggestion for a command
    */
   private generateSuggestion(command: string, antiPattern: { tool: string; example: string }): string {
-    // Try to extract file path from command
-    const fileMatch = command.match(/["']?([^\s"']+\.[a-z]+)["']?/i);
-    const filePath = fileMatch ? fileMatch[1] : 'path/to/file';
+    // Try to extract file path from command (linear-time scan; no backtracking regex).
+    const filePath = command
+      .split(/\s+/)
+      .map((token) => token.replace(/^["']+|["'.,;:)\]]+$/g, ''))
+      .find((token) => {
+        const dot = token.lastIndexOf('.');
+        if (dot <= 0) return false;
+        const ext = token.slice(dot + 1);
+        return ext.length > 0 && ext.length <= 16 && /^[A-Za-z]+$/.test(ext);
+      }) ?? 'path/to/file';
     
     // Generate context-specific example
     switch (antiPattern.tool) {

@@ -257,16 +257,40 @@ function evaluateWhen(when: string, inputs: InputValues): boolean {
   const bare = expr.match(/^inputs\.([A-Za-z0-9_]+)$/)
   if (bare) return Boolean(inputs[bare[1]])
 
-  const cmp = expr.match(/^inputs\.([A-Za-z0-9_]+)\s*(==|!=|>=|<=|>|<)\s*(.+)$/)
+  // Parse `inputs.<name> <op> <literal>` in linear time (no backtracking regex).
+  const cmp = (() => {
+    const prefix = 'inputs.'
+    if (!expr.startsWith(prefix)) return null
+    let i = prefix.length
+    const nameStart = i
+    while (i < expr.length && /[A-Za-z0-9_]/.test(expr[i])) i++
+    const name = expr.slice(nameStart, i)
+    if (!name) return null
+    while (i < expr.length && /\s/.test(expr[i])) i++
+    const two = expr.slice(i, i + 2)
+    let op: string | null = null
+    if (two === '==' || two === '!=' || two === '>=' || two === '<=') {
+      op = two
+      i += 2
+    } else if (expr[i] === '>' || expr[i] === '<') {
+      op = expr[i]
+      i += 1
+    }
+    if (!op) return null
+    while (i < expr.length && /\s/.test(expr[i])) i++
+    const rawLiteral = expr.slice(i)
+    if (!rawLiteral || rawLiteral.includes('\n')) return null
+    return { name, op, rawLiteral }
+  })()
   // A literal that itself starts with an operator character means the
   // expression was mis-parsed (e.g. `inputs.x === "y"` matching `==` then
   // `= "y"`). Treat it as unsupported instead of silently comparing
   // against a bogus string.
-  if (!cmp || /^[=!<>]/.test(cmp[3].trim())) {
+  if (!cmp || /^[=!<>]/.test(cmp.rawLiteral.trim())) {
     console.warn(`[abilities] Unsupported when condition '${when}', treating as false`)
     return false
   }
-  const [, name, op, rawLiteral] = cmp
+  const { name, op, rawLiteral } = cmp
   const literalRaw = rawLiteral.trim()
   const quoted = literalRaw.match(/^"(.*)"$/) ?? literalRaw.match(/^'(.*)'$/)
   let literal: string | number | boolean
