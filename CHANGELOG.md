@@ -3,6 +3,11 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+## [0.7.2] - 2026-12-28
+
+### Changes
+- chore(deps): bump actions/dependency-review-action from 4.9.0 to 5.0.1 (#32)
+
 ## [0.7.1] - 2026-01-30
 
 ### Changes
