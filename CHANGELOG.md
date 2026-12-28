@@ -3,6 +3,11 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+## [0.7.2] - 2026-12-28
+
+### Changes
+- fix(deps): evals/framework security bumps (vitest 4, vite 6.4.6, glob 14) (#40)
+
 ## [0.7.1] - 2026-01-30
 
 ### Changes
