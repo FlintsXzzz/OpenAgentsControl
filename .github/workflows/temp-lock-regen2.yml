@@ -1,0 +1,35 @@
+name: Temp lock regen2
+on:
+  push:
+    branches: [ci/actions-bump-clean]
+    paths: ['.github/workflows/temp-lock-regen2.yml']
+permissions:
+  contents: write
+jobs:
+  regen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          ref: ci/actions-bump-clean
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '20'
+      - name: Install bun
+        run: curl -fsSL https://bun.sh/install | bash -s "bun-v1.5.0"
+      - name: Force regen npm lock
+        run: |
+          rm -f package-lock.json
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Regen bun lock
+        run: |
+          export BUN_INSTALL="$HOME/.bun"
+          export PATH="$BUN_INSTALL/bin:$PATH"
+          bun install
+      - name: Commit if changed
+        run: |
+          git config user.name 'FlintsXzzz'
+          git config user.email '170623743+FlintsXzzz@users.noreply.github.com'
+          git add package-lock.json bun.lock
+          git diff --cached --quiet || git commit -m "chore: force-regenerate lockfiles for zod 4 bump"
+          git push
