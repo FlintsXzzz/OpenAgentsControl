@@ -18,7 +18,7 @@ jobs:
         run: |
           export BUN_INSTALL="$HOME/.bun"
           export PATH="$BUN_INSTALL/bin:$PATH"
-          bun install --frozen-lockfile=false
+          bun install
       - name: Commit if changed
         run: |
           git config user.name 'FlintsXzzz'
