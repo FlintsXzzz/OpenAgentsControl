@@ -16,8 +16,8 @@ jobs:
         run: curl -fsSL https://bun.sh/install | bash -s "bun-v1.5.0"
       - name: Regen bun lock
         run: |
-          export BUN_INSTALL="C:\Users\abs/.bun"
-          export PATH="/bin:"
+          export BUN_INSTALL="$HOME/.bun"
+          export PATH="$BUN_INSTALL/bin:$PATH"
           bun install --frozen-lockfile=false
       - name: Commit if changed
         run: |
