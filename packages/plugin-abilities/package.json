@@ -41,7 +41,7 @@
   "license": "MIT",
   "dependencies": {
     "@opencode-ai/plugin": "^1.0.223",
-    "glob": "^10.3.10",
+    "glob": "^13.0.7",
     "yaml": "^2.3.4",
     "zod": "4.6.6"
   },
