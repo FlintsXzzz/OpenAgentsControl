@@ -1,6 +1,9 @@
 name: Temp lockfile regen
 on:
   workflow_dispatch:
+  push:
+    branches: [ci/actions-bump-clean]
+    paths: ['.github/workflows/temp-lockfile-regen.yml']
 permissions:
   contents: write
 jobs:
