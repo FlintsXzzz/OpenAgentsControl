@@ -12,11 +12,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           ref: ci/actions-bump-clean
-      - uses: oven-sh/setup-bun@3d267786b128fe76c2f16a390aa2448b815359f3 # v2
-        with:
-          bun-version: '1.2.2'
+      - name: Install bun
+        run: curl -fsSL https://bun.sh/install | bash -s "bun-v1.5.0"
       - name: Regen bun lock
-        run: bun install --frozen-lockfile=false
+        run: |
+          export BUN_INSTALL="C:\Users\abs/.bun"
+          export PATH="/bin:"
+          bun install --frozen-lockfile=false
       - name: Commit if changed
         run: |
           git config user.name 'FlintsXzzz'
