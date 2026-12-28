@@ -46,7 +46,7 @@ export class ValidationError extends AgentLoadError {
     public readonly validationErrors: ZodError
   ) {
     super(
-      `Validation failed for ${filePath}:\n${validationErrors.errors
+      `Validation failed for ${filePath}:\n${validationErrors.issues
         .map((e) => `  - ${e.path.join(".")}: ${e.message}`)
         .join("\n")}`,
       filePath,
@@ -73,7 +73,7 @@ interface ParsedContent {
  */
 function parseFrontmatter(content: string, filePath: string): ParsedContent {
   // Match YAML frontmatter between --- delimiters
-  const frontmatterRegex = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/;
+  const frontmatterRegex = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/;
   const match = content.match(frontmatterRegex);
 
   if (!match) {
