@@ -44,8 +44,7 @@ import type { ServerEvent } from './event-stream-handler.js';
 import type { AggregatedResult } from '../evaluators/evaluator-runner.js';
 import { homedir } from 'os';
 import { join } from 'path';
-import { execSync } from 'child_process';
-import { existsSync } from 'fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { findGitRoot } from '../config.js';
 
 export interface TestRunnerConfig {
@@ -298,14 +297,17 @@ export class TestRunner {
     }
     
     try {
-      // Copy target agent's prompt to eval-runner.md
-      execSync(`cp "${sourceAgentPath}" "${evalRunnerPath}"`, { cwd: agentDir });
+      // Copy target agent's prompt to eval-runner.md without invoking a shell.
+      mkdirSync(agentDir, { recursive: true });
+      copyFileSync(sourceAgentPath, evalRunnerPath);
       
-      // If testing subagent standalone, force mode: primary
+      // If testing subagent standalone, force mode: primary (cross-platform; no shell sed).
       if (forceStandalone) {
-        execSync(
-          `sed -i '' 's/mode: subagent/mode: primary/' "${evalRunnerPath}"`,
-          { cwd: agentDir }
+        const agentContent = readFileSync(evalRunnerPath, 'utf8');
+        writeFileSync(
+          evalRunnerPath,
+          agentContent.replace(/^mode:\s*subagent\b/m, 'mode: primary'),
+          'utf8'
         );
         
         if (this.config.debug) {
@@ -366,11 +368,9 @@ If you see this prompt during a test run, something went wrong with the test set
 `;
     
     try {
-      // Write the simple template back
-      execSync(`cat > "${evalRunnerPath}" << 'EVALRUNNER_EOF'\n${template}\nEVALRUNNER_EOF`, { 
-        cwd: agentDir,
-        shell: '/bin/bash'
-      });
+      // Write the simple template back without invoking a shell.
+      mkdirSync(agentDir, { recursive: true });
+      writeFileSync(evalRunnerPath, template, 'utf8');
       
       if (this.config.debug) {
         this.logger.log(`[TestRunner] Restored eval-runner.md to template`);
